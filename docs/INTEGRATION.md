@@ -1,0 +1,58 @@
+# Frontend and backend integration contract
+
+Build contract for Vocura, updated 8 December 2026. Implementation was authorized by Prashanth (backend and integration owner) on 8 December 2026. The [TRD](review-drafts/TRD.md#imported-inventories) defines workflow states S00–S20, mock tool behaviors and staff event types. Implement these interfaces with synthetic fixtures first. Coordinate any change here with the frontend and voice owners and record it in the [build plan](BUILD_PLAN.md#claims-and-handoffs). Acceptance cases are in the [evaluation index](EVALUATION.md).
+
+## Caller and turn boundary
+
+| Surface | Contract |
+|---|---|
+| Browser start | `POST /api/calls` with `{language: "en" \| "hi" \| "hi-en"}`. Return `call_id`, short-lived `room_url` and `room_token` limited to the caller’s room. Keep model and provider secrets server-side. |
+| Internal turn | One `handle_turn` entry point accepting `{call_id, turn_id, text, language, confidence, final, source}`. The adapter passes `source: "voice"`; the dev harness passes `"fixture"`. An urgent partial may preempt routine audio. Process final transcripts once per `call_id + turn_id`. |
+| Turn result | Return ordered `{utterances: [{text, lang}], state, interruption, handoff_status}`. The voice adapter sends captions and TTS from this result. Stale speech is cancelled at barge-in or safety override and late tool results are reconciled with the audit trail. |
+| Caller actions | `POST /api/calls/{call_id}/handoff` and `POST /api/calls/{call_id}/end` authorize against a call-scoped session. Both are safe to repeat. Reconnect creates a fresh call ID and prompts for identity verification before attaching a saved journey. |
+
+## Staff read and write surfaces
+
+Use same-origin staff authentication in the browser (server-issued, HTTP-only session cookie). The API derives role and visible fields from the session. Authorize every read, event stream and staff action. Keep exact speech restricted to authorized detail responses and audit those reads.
+
+| Verb/path | Contract |
+|---|---|
+| `GET /api/staff/snapshot` | Return `{cursor, calls, counts}`. Each list row has `call_id, caller_label, language, intent, state, started_at, ended_at, verification, handoff`. `handoff` is null or `{id, level, status}`. Use UTC ISO 8601 timestamps and display call times in Asia/Kolkata. |
+| `GET /api/staff/calls/{call_id}` | Return the authorized row, extracted fields, timeline, and staff-visible handoff reason. If access to any field changes with role, apply it here and in the stream before serializing data. |
+| `GET /api/staff/events?after={cursor}` | SSE with `id: <seq>`, `event: <type>`, and serialized event envelope. On reconnect honor `Last-Event-ID` over the initial query. Replay authorized retained events after that cursor, in order, deduplicate by `seq`, then tail. If the cursor has expired, signal `stream.reset` and reload the snapshot. |
+| `POST /api/staff/escalations/{id}/ack` | Nurse/supervisor action. Acknowledge transactionally and return the current authoritative result on retry. Receiving a staff ack and establishing the live voice connection are separate. |
+
+Example sanitized SSE data:
+
+```json
+{
+  "seq": 42,
+  "type": "escalation.delivered",
+  "ts": "2026-12-12T05:20:00Z",
+  "call_id": "call_demo_204",
+  "data": {"escalation_id": "esc_demo_204", "level": "E2", "status": "QUEUED"}
+}
+```
+
+### Handoff status and takeover
+
+The handoff statuses are `REQUESTED` → `QUEUED` → `ACKNOWLEDGED` → `CONNECTED`. Before connection a routing failure may move to `FALLBACK_OPEN`; a later authorized acknowledgement can move it to `ACKNOWLEDGED`, with the history retained. A terminal staff action emits `escalation.resolved` and state `RESOLVED`. These statuses supersede the `PENDING / DELIVERED / FAILED` names in the archived PRD v0.2.
+
+| Status | Meaning | Caller may hear |
+|---|---|---|
+| `QUEUED` | The escalation is recorded in the staff queue. | Staff have been alerted. |
+| `ACKNOWLEDGED` | Authorized staff (nurse or supervisor) accepted it. Completes S17. | A staff member has accepted the request. |
+| `CONNECTED` | Transport-backed evidence shows the staff audio path to the caller. | You are now connected to staff. |
+| `FALLBACK_OPEN` | Delivery, acceptance or connection failed or timed out. The escalation stays open. | The configured fallback message. |
+
+**Staff payload.** The detail response for an escalated call carries a concise call summary, the collected fields the viewer's role permits, the urgency level and the escalation reason, plus the exact phrase for nurse and supervisor roles. Field-level role rules follow the [PRD draft](review-drafts/PRD.md#identity-proxy-and-role-rules). The payload shape is in the [TRD](review-drafts/TRD.md#handoff-payload).
+
+**Takeover (proposed 8 Dec, voice owner to confirm).** After acknowledgement, a staff participant joins the caller's browser voice room with a staff-scoped, short-lived room grant issued by the API. The routine assistant stays silent while staff are present. `CONNECTED` is recorded only from transport-backed evidence that staff audio reaches the caller and caller audio reaches staff. The exact transport signal, the connection timeout and the fallback timeout are **open decisions for the voice owner**; until they are recorded here, no code may report `CONNECTED`. If the staff participant fails to join or no audio path is confirmed in time, the status stays `ACKNOWLEDGED` and the fallback opens. The grant endpoint and event names are not yet part of this contract.
+
+Tool outcomes retain `SUCCEEDED | FAILED | PENDING | UNKNOWN`. Bind each mutation’s idempotency key to its normalized request. In-flight or unknown results reconcile with that key and the stored request before a retry. Emit confirmed success, audit and the application’s resulting state from committed data. Booking contention returns `SLOT_TAKEN` to the losing write and preserves an existing booking when a reschedule loses.
+
+## Development order
+
+1. Agree on the envelope names and committed-state semantics, then implement the same set in the frontend fixture adapter and backend handler.
+2. Wire a verified call, real mock booking with persisted effect, and a mock escalation before adding LiveKit credentials.
+3. Exercise stale-stream recovery, duplicate delivery, late tool returns after escalation, wrong-role detail reads and competing writes using the [evaluation index](EVALUATION.md).
