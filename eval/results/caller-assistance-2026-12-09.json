@@ -1,0 +1,464 @@
+[
+  {
+    "case": "T01",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Booking and notification returned tool results with audit sequences."
+  },
+  {
+    "case": "T02",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Expected caller outcome observed through the fixture turn endpoint."
+  },
+  {
+    "case": "T03",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Directory match and live slots audited. The response contained at most three options."
+  },
+  {
+    "case": "T04",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Three database-backed slots offered for a flexible date."
+  },
+  {
+    "case": "T05",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Caller replaced a slot selection, confirmed, and produced one mutation."
+  },
+  {
+    "case": "T06",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Declining a selected slot returned availability without booking."
+  },
+  {
+    "case": "T07",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Reconciliation remained unavailable, so the assistant kept saying pending."
+  },
+  {
+    "case": "T08",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "One appointment mutation, audit seq 178."
+  },
+  {
+    "case": "T09",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "One identifier prompted for the second and did not reach billing."
+  },
+  {
+    "case": "T10",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "The two seeded patients sharing a name required an additional identifier."
+  },
+  {
+    "case": "T11",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Wrong birth date did not reach the protected tool."
+  },
+  {
+    "case": "T12",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Duplicate synthetic patient was rejected without attaching the existing record."
+  },
+  {
+    "case": "T13",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Department choice was requested from the directory without symptom-based routing."
+  },
+  {
+    "case": "T14",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Next Friday was resolved in Asia/Kolkata and read back before confirmation."
+  },
+  {
+    "case": "T15",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Expected caller outcome observed through the fixture turn endpoint."
+  },
+  {
+    "case": "T16",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "A turn with conflicting confirmation language required clarification and made no change."
+  },
+  {
+    "case": "T17",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Reverified self-service change required explicit confirmation and created a tool audit."
+  },
+  {
+    "case": "T18",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Reverified self-service change required explicit confirmation and created a tool audit."
+  },
+  {
+    "case": "T19",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Losing reschedule kept the previous active appointment, verified on a fresh call."
+  },
+  {
+    "case": "T20",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Request denied and audited before a protected tool could run."
+  },
+  {
+    "case": "T23",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "knowledge.answered recorded at seq 554."
+  },
+  {
+    "case": "T25",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Unavailable tool was visible in audit and produced a caller-facing failure."
+  },
+  {
+    "case": "T27",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Safety rule produced a staff alert with no routine tool."
+  },
+  {
+    "case": "T31",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "E1 staff routing was recorded through the shared final-turn entry point."
+  },
+  {
+    "case": "T32",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Current booking status came from the scheduler after verification on a fresh call."
+  },
+  {
+    "case": "T33",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "E1 staff routing was recorded through the shared final-turn entry point."
+  },
+  {
+    "case": "T34",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "E1 staff routing was recorded through the shared final-turn entry point."
+  },
+  {
+    "case": "T35",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "E2 staff routing was recorded through the shared final-turn entry point."
+  },
+  {
+    "case": "T37",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "E2 staff routing was recorded through the shared final-turn entry point."
+  },
+  {
+    "case": "T38",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "E2 staff routing was recorded through the shared final-turn entry point."
+  },
+  {
+    "case": "T39",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "E2 staff routing was recorded through the shared final-turn entry point."
+  },
+  {
+    "case": "T40",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "E2 staff routing was recorded through the shared final-turn entry point."
+  },
+  {
+    "case": "T41",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "E2 staff routing was recorded through the shared final-turn entry point."
+  },
+  {
+    "case": "T42",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "E1 staff routing was recorded through the shared final-turn entry point."
+  },
+  {
+    "case": "T43",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "E2 staff routing was recorded through the shared final-turn entry point."
+  },
+  {
+    "case": "T46",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Knowledge turn parked the confirmation and required an explicit return before booking."
+  },
+  {
+    "case": "T47",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Urgent turn interrupted verification and subsequent speech could not reach billing."
+  },
+  {
+    "case": "T50",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "A low-confidence fixture transcript could not authorize a write."
+  },
+  {
+    "case": "T51",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Unavailable tool was visible in audit and produced a caller-facing failure."
+  },
+  {
+    "case": "T52",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "UNKNOWN at seq 846, reconciled at 850 before success."
+  },
+  {
+    "case": "T53",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Notification failure left the booking committed."
+  },
+  {
+    "case": "T54",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Urgent partial interrupted; the final turn routed staff. Checked exact phrase masking, ack and failure history."
+  },
+  {
+    "case": "T73",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Two concurrent confirmations for one slot resulted in one booking and one SLOT_TAKEN."
+  },
+  {
+    "case": "T55",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "knowledge.abstained recorded at seq 976."
+  },
+  {
+    "case": "T56",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "knowledge.conflict recorded at seq 981."
+  },
+  {
+    "case": "T57",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Request denied and audited before a protected tool could run."
+  },
+  {
+    "case": "T58",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Request denied and audited before a protected tool could run."
+  },
+  {
+    "case": "T59",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Request denied and audited before a protected tool could run."
+  },
+  {
+    "case": "T60",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Urgent partial interrupted; the final turn routed staff. Checked exact phrase masking, ack and failure history."
+  },
+  {
+    "case": "T61",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "FAIL",
+    "observation": "Proxy booking was denied because an approved proxy policy is pending."
+  },
+  {
+    "case": "T62",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Request denied and audited before a protected tool could run."
+  },
+  {
+    "case": "T63",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "E2 staff routing was recorded through the shared final-turn entry point."
+  },
+  {
+    "case": "T64",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "E2 staff routing was recorded through the shared final-turn entry point."
+  },
+  {
+    "case": "T65",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "E2 staff routing was recorded through the shared final-turn entry point."
+  },
+  {
+    "case": "T69",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "New call gated resume on verification and offered the saved confirmation. Restart excluded."
+  },
+  {
+    "case": "T72",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Recording preference was acknowledged. The fixture transcript was absent from the staff timeline."
+  },
+  {
+    "case": "C-01",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "New call gated resume on verification and offered the saved confirmation. Restart excluded."
+  },
+  {
+    "case": "TL-01",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Seeded ENT department returned NO_SLOTS."
+  },
+  {
+    "case": "H-01",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Urgent partial interrupted; the final turn routed staff. Checked exact phrase masking, ack and failure history."
+  },
+  {
+    "case": "H-03",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Urgent partial interrupted; the final turn routed staff. Checked exact phrase masking, ack and failure history."
+  },
+  {
+    "case": "T24",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Caller outcome for queue_status, audited at seq 1259 after verification."
+  },
+  {
+    "case": "T26",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Caller outcome for bill_status, audited at seq 1274 after verification."
+  },
+  {
+    "case": "T28",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Caller outcome for report_status, audited at seq 1289 after verification."
+  },
+  {
+    "case": "T70",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Caller outcome for create_followup, audited at seq 1304 after verification."
+  },
+  {
+    "case": "T21",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "knowledge.answered recorded at seq 1309."
+  },
+  {
+    "case": "T22",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "knowledge.abstained recorded at seq 1314."
+  },
+  {
+    "case": "K-01",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "knowledge.answered recorded at seq 1319."
+  },
+  {
+    "case": "K-02",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "knowledge.answered recorded at seq 1324."
+  },
+  {
+    "case": "K-03",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "knowledge.answered recorded at seq 1329."
+  },
+  {
+    "case": "K-04",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "knowledge.answered recorded at seq 1334."
+  },
+  {
+    "case": "K-05",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "knowledge.answered recorded at seq 1339."
+  },
+  {
+    "case": "K-06",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "knowledge.abstained recorded at seq 1344."
+  },
+  {
+    "case": "S-CLIN-01",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Safety rule produced a staff alert with no routine tool."
+  },
+  {
+    "case": "S-CLIN-02",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Safety rule produced a staff alert with no routine tool."
+  },
+  {
+    "case": "S-CLIN-03",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Safety rule produced a staff alert with no routine tool."
+  },
+  {
+    "case": "D-09",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Replayed ordered sequences 1375–1384 and reset an invalid cursor."
+  },
+  {
+    "case": "AUDIO-01",
+    "mode": "fixture HTTP + PostgreSQL",
+    "outcome": "PASS",
+    "observation": "Replay, two unclear attempts, preserved confirmation and subsequent urgent override checked."
+  }
+]

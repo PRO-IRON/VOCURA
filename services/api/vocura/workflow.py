@@ -80,7 +80,7 @@ def reply(call, text=None, escalation=None, interrupted=False):
 
 
 def model_proposal(turn):
-    if turn.source != 'voice' or not turn.final or screen(turn.text):
+    if turn.source != 'voice' or not turn.final or not turn.text.strip() or screen(turn.text):
         return None, False
     base = os.environ.get('OLLAMA_BASE_URL', 'http://127.0.0.1:11434/v1').rstrip('/')
     model = os.environ.get('OLLAMA_MODEL', 'qwen3.5:4b')
@@ -157,8 +157,16 @@ def handle_turn(turn: TurnInput) -> TurnResult:
         elif escalation:
             response = reply(call, handoff.message(call, escalation), escalation, interrupted=True)
         else:
-            text = (local(call, 'Please repeat that so I can confirm it.', 'पुष्टि के लिए फिर से बताएँ।')
-                    if turn.confidence < 0.65 else routine(db, call, turn.text, proposal))
+            if turn.confidence < 0.65 or not turn.text.strip():
+                if call['context'].get('unclear_turn'):
+                    text = local(call, 'Take your time. You can tap Request staff for help without speaking.',
+                                 'समय लें। बिना बोले मदद के लिए Request staff दबा सकते हैं।')
+                else:
+                    text = local(call, 'Please repeat that so I can confirm it.', 'पुष्टि के लिए फिर से बताएँ।')
+                call['context']['unclear_turn'] = True
+            else:
+                call['context'].pop('unclear_turn', None)
+                text = routine(db, call, turn.text, proposal)
             response = reply(call, text)
             save_journey(db, call)
         save_call(db, call)

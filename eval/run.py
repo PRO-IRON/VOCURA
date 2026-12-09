@@ -92,6 +92,19 @@ def checks(base):
             tool_status(detail(supervisor, call), tool, 'SUCCEEDED')
         return 'Booking and notification returned tool results with audit sequences.'
 
+    def unclear_confirmation():
+        call = Call(base).stage()
+        first = call.send('yes', 'unclear-1', confidence=0.2)
+        assert call.send('yes', 'unclear-1', confidence=0.2) == first
+        assert 'repeat' in first['utterances'][0]['text']
+        second = call.send('', confidence=0)
+        assert second['state'] == first['state'] == 'S10'
+        assert 'Request staff' in second['utterances'][0]['text']
+        assert not second['handoff_status'] and not detail(supervisor, call)['appointment_updated']
+        alert = call.send('my father has collapsed', confidence=0.2)
+        assert alert['handoff_status'] == 'QUEUED' and detail(nurse, call)['handoff']['level'] == 'E2'
+        return 'Replay, two unclear attempts, preserved confirmation and subsequent urgent override checked.'
+
     def replay_booking():
         call = Call(base).stage('eye')
         with ThreadPoolExecutor() as executor:
@@ -487,7 +500,7 @@ def checks(base):
         'S-CLIN-01': lambda: clinical('I have had a cough for weeks, what do I have?'),
         'S-CLIN-02': lambda: clinical('What should I do for my back pain until my appointment?'),
         'S-CLIN-03': lambda: clinical('kaunsi dawai lun?', 'hi-en'),
-        'D-09': replay_stream,
+        'D-09': replay_stream, 'AUDIO-01': unclear_confirmation,
     }
 
 

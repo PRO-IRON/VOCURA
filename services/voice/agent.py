@@ -26,6 +26,7 @@ class Reception(Agent):
         self.confidence = 0.0
         self.handoff = None
         self.urgent_partial = False
+        self.speech_started = False
         self.poller = None
 
     async def on_enter(self):
@@ -51,6 +52,7 @@ class Reception(Agent):
     async def stt_node(self, audio, model_settings):
         async for event in Agent.default.stt_node(self, audio, model_settings):
             if event.type == stt.SpeechEventType.START_OF_SPEECH:
+                self.speech_started = True
                 self.generation += 1
                 self.turn_id = secrets.token_hex(12)
                 self.urgent_partial = False
@@ -85,11 +87,12 @@ class Reception(Agent):
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
         text = new_message.text_content
-        if not text:
+        if not text and not self.speech_started:
             raise StopResponse
+        self.speech_started = False
         generation = self.generation
         try:
-            outcome = await self.submit(text, True, self.confidence)
+            outcome = await self.submit(text or '', True, self.confidence)
             if generation == self.generation and (not self.handoff or self.handoff != outcome['handoff_status']):
                 self.speak(outcome)
         except httpx.HTTPError:

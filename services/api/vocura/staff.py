@@ -2,7 +2,7 @@ import asyncio
 import json
 import os
 import secrets
-from datetime import timezone
+from datetime import timedelta, timezone
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.encoders import jsonable_encoder
@@ -163,6 +163,39 @@ async def staff_events(request: Request, after: int = 0):
 
     return StreamingResponse(messages(), media_type='text/event-stream',
                              headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
+
+
+@router.post('/escalations/{escalation_id}/room-grant')
+def staff_room_grant(escalation_id: str, request: Request, response: Response):
+    with connect() as db:
+        if authenticated_role(db, request) not in ESCALATION_ROLES:
+            raise HTTPException(403, 'Staff audio requires nurse or supervisor access')
+        if os.getenv('VOCURA_MODE') != 'live':
+            raise HTTPException(409, 'Staff audio requires a live call')
+        row = db.execute('SELECT call_id FROM escalations WHERE id = %s', (escalation_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, 'Escalation not found')
+        call = get_call(db, row['call_id'], lock=True)
+        escalation = handoff.current(db, call['id'])
+        if call['ended_at'] or escalation['status'] != 'ACKNOWLEDGED':
+            raise HTTPException(409, 'An open call and accepted handoff are required')
+        live_start = db.execute("""SELECT 1 FROM events WHERE call_id = %s AND type = 'call.started'
+                                   AND data->>'mode' = 'live'""", (call['id'],)).fetchone()
+        if not live_start:
+            raise HTTPException(409, 'This call has no live room')
+        url = os.getenv('LIVEKIT_PUBLIC_URL') or os.getenv('LIVEKIT_URL')
+        key, secret = os.getenv('LIVEKIT_API_KEY'), os.getenv('LIVEKIT_API_SECRET')
+        if not (url and key and secret):
+            raise HTTPException(503, 'Staff audio is unavailable')
+        from livekit import api
+        grant = (api.AccessToken(key, secret).with_identity(f'staff-{escalation_id}')
+                 .with_ttl(timedelta(minutes=1))
+                 .with_grants(api.VideoGrants(room_join=True, room=call['id'], can_publish=True,
+                                              can_publish_sources=['microphone'], can_subscribe=True,
+                                              can_publish_data=False)).to_jwt())
+        event(db, call['id'], 'escalation.room_grant_issued', escalation_id=escalation_id)
+    response.headers['Cache-Control'] = 'no-store'
+    return {'call_id': call['id'], 'room_url': url, 'room_token': grant}
 
 
 @router.post('/escalations/{escalation_id}/{action}')
