@@ -12,7 +12,7 @@ from pydantic import Field
 
 from . import handoff, staff
 from .contracts import CallStart, Input, State, TurnInput, TurnResult
-from .db import connect, digest, event, identifier, migrate
+from .db import api_connections, connect, digest, event, identifier, migrate
 from .safety import Risk
 from .workflow import CallMissing, ConflictingTurn, get_call, handle_turn, reply, save_call
 
@@ -25,8 +25,9 @@ FAULT_TOOLS = {'search_patient', 'verify_patient', 'register_patient', 'list_dep
 
 @asynccontextmanager
 async def lifespan(app):
-    migrate()
-    yield
+    with api_connections():
+        migrate()
+        yield
 
 
 app = FastAPI(title='Vocura', lifespan=lifespan)
