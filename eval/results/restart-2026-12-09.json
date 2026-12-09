@@ -1,0 +1,20 @@
+[
+  {
+    "case": "TL-02",
+    "mode": "fixture HTTP + PostgreSQL, API restart",
+    "outcome": "PASS",
+    "observation": "Same appointment reference and mutation audit persisted after API restart."
+  },
+  {
+    "case": "TL-03",
+    "mode": "fixture HTTP + PostgreSQL, API restart",
+    "outcome": "PASS",
+    "observation": "Patient registered by the booking flow successfully reverified after API restart."
+  },
+  {
+    "case": "C-01",
+    "mode": "fixture HTTP + PostgreSQL, API restart",
+    "outcome": "PASS",
+    "observation": "Fresh call required verification before offering the persisted slot confirmation."
+  }
+]

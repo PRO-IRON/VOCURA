@@ -1,0 +1,4 @@
+livekit-agents==1.9.1
+livekit-plugins-sarvam==1.9.1
+livekit-plugins-silero==1.9.1
+httpx==0.28.1

@@ -2,7 +2,20 @@
 
 Vocura is a voice-first hospital operations assistant for CodeRed ’26, Cassette Labs PS 01. It supports the administrative patient journey from registration through follow-up and routes potential clinical risk to hospital staff.
 
-**Implementation authorized on 8 December 2026.** Prashanth owns backend and integration. No application code exists yet; agents should start with [AGENTS.md](AGENTS.md).
+The synthetic prototype includes a FastAPI turn handler, PostgreSQL migrations and seed, a React patient and staff UI, and a LiveKit worker entry point. [Project state](docs/review-drafts/PROJECT_STATE.md) records verified behavior and open gates.
+
+## Run locally
+
+With Docker Compose, copy `.env.example` to `.env`. Set the PostgreSQL password and service token to distinct local values. Use a URL-safe PostgreSQL password and configure one distinct staff token per synthetic role you need. Enable `VOCURA_FIXTURE_SELF_VERIFICATION=1` to run the synthetic returning-caller flows.
+
+```powershell
+Copy-Item .env.example .env
+docker compose up --build
+```
+
+Open `http://127.0.0.1:5173/`. For the staff console, sign in with a configured staff token. For a new booking, say `new patient registration`, `name Demo Caller`, then provide a synthetic number in the `000000NNNN` range and a date of birth in `YYYY-MM-DD` format. The existing demo record is `0000000001` / `1990-01-01`. The same synthetic database supports both journeys.
+
+See the [demo runbook](docs/DEMO_RUNBOOK.md) for native Windows startup, evaluation commands, and live-mode dependencies.
 
 ## Build references
 
@@ -17,6 +30,7 @@ These repo-local documents are canonical. A fresh clone needs nothing outside th
 - [Demo runbook](docs/DEMO_RUNBOOK.md)
 - [Project state](docs/review-drafts/PROJECT_STATE.md)
 - [UI/UX specification](docs/UI_UX.md)
+- [Product brief](docs/PRODUCT_BRIEF.md)
 - [Documentation review notes](docs/review-drafts/README.md) and [business model draft](docs/review-drafts/BUSINESS_MODEL.md)
 
 Pitch decks, diagrams and the archived UI mockup stay in the team's local `RESOURCES/` archive and are optional background.

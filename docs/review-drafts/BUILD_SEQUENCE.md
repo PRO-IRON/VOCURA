@@ -1,8 +1,8 @@
 # Vocura build sequence
 
-**Canonical build sequence · drafted 7 December 2026, updated 8 December 2026.** Implementation was authorized by Prashanth on 8 December 2026. The tree below is a planning diagram; none of these directories exist yet.
+**Canonical build sequence · drafted 7 December 2026, updated 9 December 2026.** Implementation was authorized by Prashanth on 8 December 2026. The first synthetic increment is in the paths below. See [Project state](PROJECT_STATE.md) for verification and constraints.
 
-## Proposed team repository skeleton
+## Team repository structure
 
 ```text
 team-repo/

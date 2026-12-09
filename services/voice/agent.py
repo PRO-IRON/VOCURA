@@ -1,0 +1,145 @@
+"""LiveKit room adapter. All speech content is supplied by the backend."""
+
+import asyncio
+import os
+import secrets
+from contextlib import suppress
+
+import httpx
+from livekit.agents import Agent, AgentServer, AgentSession, StopResponse, cli, room_io, stt
+from livekit.plugins import sarvam, silero
+
+
+LANGUAGES = {'en': 'en-IN', 'hi': 'hi-IN', 'hi-en': 'hi-IN'}
+server = AgentServer()
+
+
+class Reception(Agent):
+    def __init__(self, http, call_id, language, speech):
+        super().__init__(instructions='Speak only utterances returned by the Vocura backend.')
+        self.http = http
+        self.call_id = call_id
+        self.language = language
+        self.speech = speech
+        self.generation = 0
+        self.turn_id = secrets.token_hex(12)
+        self.confidence = 0.0
+        self.handoff = None
+        self.urgent_partial = False
+        self.poller = None
+
+    async def on_enter(self):
+        line = 'I’m Vocura, your AI receptionist. How can I help?' if self.language == 'en' else (
+            'मैं वोकरा, एआई रिसेप्शनिस्ट हूँ। मैं कैसे मदद करूँ?')
+        self.session.say(line, allow_interruptions=True, add_to_chat_ctx=False)
+        self.poller = asyncio.create_task(self.watch_status())
+
+    async def on_exit(self):
+        if self.poller:
+            self.poller.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.poller
+
+    async def submit(self, text, final, confidence):
+        response = await self.http.post('/internal/turns', json={
+            'call_id': self.call_id, 'turn_id': self.turn_id, 'text': text,
+            'language': self.language, 'confidence': confidence, 'final': final, 'source': 'voice',
+        })
+        response.raise_for_status()
+        return response.json()
+
+    async def stt_node(self, audio, model_settings):
+        async for event in Agent.default.stt_node(self, audio, model_settings):
+            if event.type == stt.SpeechEventType.START_OF_SPEECH:
+                self.generation += 1
+                self.turn_id = secrets.token_hex(12)
+                self.urgent_partial = False
+                self.confidence = 0.0
+            elif event.alternatives:
+                data = event.alternatives[0]
+                if event.type == stt.SpeechEventType.FINAL_TRANSCRIPT:
+                    self.confidence = data.confidence
+                    detected = str(data.language).split('-')[0].lower()
+                    if detected in ('en', 'hi') and self.language != 'hi-en':
+                        self.language = detected
+                elif event.type == stt.SpeechEventType.INTERIM_TRANSCRIPT and not self.urgent_partial:
+                    try:
+                        partial = await self.submit(data.text, False, data.confidence)
+                        if partial['interruption']:
+                            self.urgent_partial = True
+                            self.session.interrupt(force=True)
+                    except httpx.HTTPError:
+                        pass
+            yield event
+
+    def speak(self, outcome):
+        if outcome['interruption']:
+            self.session.interrupt(force=True)
+        self.handoff = outcome['handoff_status']
+        if not outcome['utterances']:
+            return
+        utterance = outcome['utterances'][0]
+        self.speech.update_options(target_language_code=LANGUAGES[utterance['lang']])
+        self.session.say(' '.join(item['text'] for item in outcome['utterances']),
+                         allow_interruptions=True, add_to_chat_ctx=False)
+
+    async def on_user_turn_completed(self, turn_ctx, new_message):
+        text = new_message.text_content
+        if not text:
+            raise StopResponse
+        generation = self.generation
+        try:
+            outcome = await self.submit(text, True, self.confidence)
+            if generation == self.generation and (not self.handoff or self.handoff != outcome['handoff_status']):
+                self.speak(outcome)
+        except httpx.HTTPError:
+            self.session.interrupt(force=True)
+        raise StopResponse
+
+    async def watch_status(self):
+        while True:
+            await asyncio.sleep(0.6)
+            try:
+                response = await self.http.get(f'/internal/calls/{self.call_id}/status')
+                response.raise_for_status()
+                status = response.json()
+            except httpx.HTTPError:
+                continue
+            if status['state'] == 'S19':
+                self.session.interrupt(force=True)
+                return
+            if status['handoff_status'] and status['handoff_status'] != self.handoff:
+                self.generation += 1
+                self.speak(status)
+
+
+@server.rtc_session(agent_name='vocura')
+async def reception(ctx):
+    language = ctx.job.metadata or 'en'
+    if language not in LANGUAGES:
+        language = 'en'
+    token = os.getenv('VOCURA_SERVICE_TOKEN')
+    if not token:
+        raise RuntimeError('VOCURA_SERVICE_TOKEN is required')
+    http = httpx.AsyncClient(base_url=os.getenv('VOCURA_API_URL', 'http://127.0.0.1:8000'),
+                             headers={'Authorization': f'Bearer {token}'}, timeout=2.0)
+    ctx.add_shutdown_callback(http.aclose)
+    call_id = ctx.job.room.name
+    speech = sarvam.TTS(model='bulbul:v3', speaker='shubh', target_language_code=LANGUAGES[language])
+    session = AgentSession(
+        stt=sarvam.STTRealtime(language='auto', model='saaras:v4',
+                               mode='codemix' if language == 'hi-en' else 'transcribe'),
+        tts=speech,
+        vad=silero.VAD.load(),
+    )
+    await session.start(
+        room=ctx.room,
+        agent=Reception(http, call_id, language, speech),
+        room_options=room_io.RoomOptions(participant_identity=f'caller-{call_id}', text_input=False),
+        record=False,
+    )
+    await ctx.connect()
+
+
+if __name__ == '__main__':
+    cli.run_app(server)

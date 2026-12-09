@@ -1,6 +1,6 @@
 # Build plan and ownership
 
-**Status: implementation authorized.** Prashanth authorized implementation on 8 December 2026 and owns backend and integration. Updated 8 December 2026.
+**Status: synthetic integration running locally.** Prashanth authorized implementation on 8 December 2026 and owns backend and integration. Updated 9 December 2026.
 
 The public schedule lists Round 2 online evaluation on **13–14 December 2026** and the on-campus finale on **28–29 December 2026**. The team's build target for the Round 2 baseline is **12 December 2026**. Exact team slot and submission format are pending team confirmation. [Official schedule](https://www.codered26.xyz/)
 
@@ -18,11 +18,11 @@ The first integration sequence is **turn contract → state and safety → tool 
 
 ## Ownership
 
-| Workstream | Owner | Scope | State (8 Dec) |
+| Workstream | Owner | Scope | State (9 Dec) |
 |---|---|---|---|
-| Backend and integration | Prashanth | `services/api/` and the shared contracts: FastAPI, authorization, turn orchestrator, mock tools, persistence, audit, SSE, handoff, tool-side idempotency, fixture seeding, and the [integration contract](INTEGRATION.md). | Authorized. No code yet. |
-| Frontend | Teammate, name to record | `apps/web/`: caller UI, staff console, typed event mapping, accessibility and browser demo verification. | No code yet. |
-| Voice and evaluation | Teammate, name to record | `services/voice/` and `eval/`: LiveKit transport, Sarvam adapters, language handling, barge-in, timing, the staff audio path for takeover, scenario harness, results and recordings. | No code yet. |
+| Backend and integration | Prashanth | `services/api/` and the shared contracts: FastAPI, authorization, turn orchestrator, mock tools, persistence, audit, SSE, handoff, tool-side idempotency, fixture seeding, and the [integration contract](INTEGRATION.md). | Fixture booking, restart, tools and safety routing exercised on PostgreSQL. |
+| Frontend | Teammate, name to record | `apps/web/`: caller UI, staff console, typed event mapping, accessibility and browser demo verification. | React build and HTTP smoke passed. Interactive browser verification pending. |
+| Voice and evaluation | Teammate, name to record | `services/voice/` and `eval/`: LiveKit transport, Sarvam adapters, language handling, barge-in, timing, the staff audio path for takeover, scenario harness, results and recordings. | Worker entry point and SDK options checked locally. Live provider and transport verification pending. Fixture results saved. |
 
 AI coding agents work on behalf of the owner whose paths they edit, and record claims below under that owner.
 
@@ -34,6 +34,9 @@ Before editing shared files, add a claim with owner, paths, status and interface
 |---|---|---|---|
 | 7 Dec | Codex | Resource reconciliation and the archived UI mockup (`RESOURCES/Vocura_Design_Reference/`, local archive, not in this repo). | Official scope and dates checked twice. Browser checks covered the scripted mockup. Historical entry. |
 | 8 Dec | Prashanth (Claude Code) | Documentation patch: `AGENTS.md`, `CLAUDE.md`, `README.md`, `docs/`. Aligns docs with requirements 01–08 and imports the inventories needed for a fresh clone. | Documentation only; unstaged, not committed. |
+| 9 Dec | Prashanth (Codex) | `services/api/`, `compose.yaml`, `.env.example`, `.gitignore`, shared examples in `eval/`, and implementation checkpoints in `docs/`. Provider and consumer paths are `services/api/vocura/contracts.py`, `POST /internal/turns`, and the browser and staff surfaces in the integration contract. | Released first increment after 76 fixture case executions and three restart checks. Uncommitted source based on clean `main` at `7f1a756`. |
+| 9 Dec | Frontend workstream (Codex) | `apps/web/`. The caller fixture adapter uses `POST /api/calls/{call_id}/fixture-turns`; the staff console uses `/api/staff/session`, `/api/staff/snapshot`, detail and SSE. | Released first increment after production build and local HTTP smoke. D-08 and browser portions of D-09 remain open. |
+| 9 Dec | Voice and evaluation workstream (Codex) | `services/voice/`, `eval/`, dependency and Compose wiring. The named LiveKit agent uses the authenticated `/internal/turns` adapter and the canonical `TurnInput` and `TurnResult` shapes. | Released first increment with results linked from [Evaluation](EVALUATION.md#observed-run-on-9-december-2026). Verify V-01–V-03 on the demo host and agree on staff takeover transport criteria. |
 
 ## Demo and release gates
 

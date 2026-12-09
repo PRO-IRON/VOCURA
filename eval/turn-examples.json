@@ -1,0 +1,20 @@
+{
+  "booking": {
+    "call_id": "call_demo_example",
+    "turn_id": "booking-confirmation",
+    "text": "yes",
+    "language": "en",
+    "confidence": 1.0,
+    "final": true,
+    "source": "fixture"
+  },
+  "urgent": {
+    "call_id": "call_demo_example",
+    "turn_id": "urgent-interruption",
+    "text": "साँस नहीं आ रही",
+    "language": "hi",
+    "confidence": 0.96,
+    "final": true,
+    "source": "fixture"
+  }
+}

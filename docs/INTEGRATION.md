@@ -56,3 +56,13 @@ Tool outcomes retain `SUCCEEDED | FAILED | PENDING | UNKNOWN`. Bind each mutatio
 1. Agree on the envelope names and committed-state semantics, then implement the same set in the frontend fixture adapter and backend handler.
 2. Wire a verified call, real mock booking with persisted effect, and a mock escalation before adding LiveKit credentials.
 3. Exercise stale-stream recovery, duplicate delivery, late tool returns after escalation, wrong-role detail reads and competing writes using the [evaluation index](EVALUATION.md).
+
+## Implemented adapter endpoints
+
+The API adds `mode` and `disclosure` to call creation. In fixture mode, `room_url` and `room_token` are null. The authenticated browser adapter posts `{turn_id, text, language}` to `/api/calls/{call_id}/fixture-turns`, which adds fixture metadata and calls the same `handle_turn` used by voice. The worker uses `POST /internal/turns` with its configured service bearer token. Example requests are in [`eval/turn-examples.json`](../eval/turn-examples.json).
+
+The caller can poll `GET /api/calls/{call_id}` under its call cookie. The worker uses `GET /internal/calls/{call_id}/status` with the service token. Both expose a `TurnResult` view of committed handoff status. The staff fixture opens a server session with `POST /api/staff/session`. Role is determined by the matching configured token and returned on snapshot. Staff call rows include `appointment_updated` from the persisted mutation audit. Staff can resolve an eligible escalation with `POST /api/staff/escalations/{id}/resolve`.
+
+Fixture fault injection uses `PUT /internal/fixture/faults` with `{call_id, tool, fault}` and the service token. Posting to `/internal/fixture/escalations/{call_id}/connection-failed` simulates a failed audio connection after staff acknowledgement. This path requires fixture mode. The transport success signal and production connection timeout remain open decisions.
+
+The verification toggle enables the proposed phone and birth-date rule for synthetic self-service testing. It defaults to disabled. Proxy changes are denied pending OD-05. The tested staff capabilities are configured synthetic roles on the integration contract surfaces, with exact speech restricted to nurses and supervisors. Live mode also requires a separate opt-in to use synthetic staff sign-in.

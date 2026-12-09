@@ -1,0 +1,84 @@
+x-api-environment: &api-environment
+  DATABASE_URL: postgresql://vocura:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/vocura
+  VOCURA_MODE: ${VOCURA_MODE:-fixture}
+  VOCURA_SERVICE_TOKEN: ${VOCURA_SERVICE_TOKEN:?Set VOCURA_SERVICE_TOKEN in .env}
+  VOCURA_FIXTURE_FRONT_DESK_TOKEN: ${VOCURA_FIXTURE_FRONT_DESK_TOKEN:-}
+  VOCURA_FIXTURE_NURSE_TOKEN: ${VOCURA_FIXTURE_NURSE_TOKEN:-}
+  VOCURA_FIXTURE_SUPERVISOR_TOKEN: ${VOCURA_FIXTURE_SUPERVISOR_TOKEN:-}
+  VOCURA_FIXTURE_SELF_VERIFICATION: ${VOCURA_FIXTURE_SELF_VERIFICATION:-0}
+  VOCURA_SYNTHETIC_STAFF_IN_LIVE: ${VOCURA_SYNTHETIC_STAFF_IN_LIVE:-0}
+  VOCURA_FALLBACK_EN: ${VOCURA_FALLBACK_EN:-}
+  VOCURA_FALLBACK_HI: ${VOCURA_FALLBACK_HI:-}
+  OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434/v1}
+  OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:4b}
+  LIVEKIT_URL: ${LIVEKIT_URL:-}
+  LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-}
+  LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+  LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+
+services:
+  db:
+    image: postgres:18.4-alpine
+    environment:
+      POSTGRES_DB: vocura
+      POSTGRES_USER: vocura
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - vocura_postgres:/var/lib/postgresql
+    healthcheck:
+      test: [CMD, pg_isready, -U, vocura, -d, vocura]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  seed:
+    build: services/api
+    environment: *api-environment
+    command: [python, -m, vocura.seed]
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    build: services/api
+    environment: *api-environment
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    ports:
+      - '127.0.0.1:8000:8000'
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+  web:
+    build: apps/web
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:5173:80'
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1/healthz']
+      interval: 5s
+      timeout: 4s
+      retries: 10
+  voice:
+    profiles: [live]
+    build: services/voice
+    environment:
+      VOCURA_API_URL: http://api:8000
+      VOCURA_SERVICE_TOKEN: ${VOCURA_SERVICE_TOKEN:?Set VOCURA_SERVICE_TOKEN in .env}
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  vocura_postgres:
