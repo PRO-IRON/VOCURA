@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import '@fontsource-variable/atkinson-hyperlegible-next'
 import { Caller } from './Caller'
 import { Staff } from './Staff'
 import { request, type Mode } from './api'
+import { BrandMark } from './icons'
 import './styles.css'
 
 function App() {
@@ -19,24 +21,28 @@ function App() {
     }
     window.addEventListener('hashchange', updateWorkspace)
     void request<{ mode: Mode }>('/healthz').then(result => setMode(result.mode))
-      .catch(() => setError('Reception service is unavailable.'))
+      .catch(() => setError('Reception is unavailable right now. Please try again shortly, or ask at the front desk.'))
     return () => window.removeEventListener('hashchange', updateWorkspace)
   }, [])
 
-  return <>
+  // The patient component stays mounted while staff view is open, so an active call is never dropped.
+  return <div className={`app ${staff ? 'is-staff' : 'is-patient'}`}>
     <header className="topbar">
-      <a href="#patient" className="brand"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span> Vocura</a>
+      <a href="#patient" className="brand" aria-label="Vocura hospital reception, home">
+        <BrandMark size={32} />
+        <span className="brand-text"><strong>Vocura</strong><span>Hospital reception</span></span>
+      </a>
       <nav aria-label="Workspaces">
-        <a href="#patient" aria-current={!staff ? 'page' : undefined}>Patient call</a>
+        <a href="#patient" aria-current={!staff ? 'page' : undefined}>Reception</a>
         <a href="#staff" aria-current={staff ? 'page' : undefined}>Staff console</a>
       </nav>
     </header>
     <main>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="notice error app-error" role="alert">{error}</p>}
       <div hidden={staff}><Caller mode={mode} /></div>
       <div hidden={!staff}>{staffOpened && <Staff />}</div>
     </main>
-  </>
+  </div>
 }
 
 createRoot(document.getElementById('root')!).render(<App />)

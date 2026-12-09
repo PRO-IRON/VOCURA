@@ -34,8 +34,11 @@ export async function request<T>(path: string, body?: unknown, signal?: AbortSig
     cache: 'no-store',
     signal,
   })
-  const data = await response.json()
-  if (!response.ok) throw new ApiError(response.status, typeof data.detail === 'string' ? data.detail : 'Request could not be completed')
+  const text = await response.text()
+  let data: { detail?: unknown } = {}
+  try { data = text ? JSON.parse(text) : {} } catch { /* a proxy or server error page is not JSON */ }
+  if (!response.ok) throw new ApiError(response.status, typeof data.detail === 'string' ? data.detail
+    : response.status >= 500 ? 'The service is having trouble right now. Please try again.' : 'Request could not be completed')
   return data as T
 }
 

@@ -14,7 +14,7 @@ Vocura has two proposed surfaces. The caller uses a focused browser voice interf
 
 ## Patient call
 
-1. Offer **Start call**, mic permission at that point, and an unobtrusive language selection. Disclose AI and provide **Request staff** at call entry. The preview uses a scenario picker for scripted review.
+1. Offer **Start call** in live mode and **Start chat** in the synthetic fixture. Use the browser language for the opening greeting and the recognized language on live turns. Ask for microphone permission when starting voice. Disclose AI and provide **Request staff** at call entry. The preview uses a scenario picker for scripted review.
 2. Keep a visible conversation status, elapsed time, last assistant response and caption transcript. Use the caller’s language for prompts once established. Answer in short turns and confirm names, dates, times and other critical fields before updates.
 3. After a disconnect, show **Reconnect** with a new transport session. Reverification gates access to past context. Call states include ready, connecting, listening, responding, reconnecting, handoff pending, fallback and ended.
 4. Use distinct words for awaiting confirmation, confirmed, pending verification and unavailable. When handoff starts, stop routine responses and keep the latest handoff status visible.

@@ -66,3 +66,6 @@ The caller can poll `GET /api/calls/{call_id}` under its call cookie. The worker
 Fixture fault injection uses `PUT /internal/fixture/faults` with `{call_id, tool, fault}` and the service token. Posting to `/internal/fixture/escalations/{call_id}/connection-failed` simulates a failed audio connection after staff acknowledgement. This path requires fixture mode. The transport success signal and production connection timeout remain open decisions.
 
 The verification toggle enables the proposed phone and birth-date rule for synthetic self-service testing. It defaults to disabled. Proxy changes are denied pending OD-05. The tested staff capabilities are configured synthetic roles on the integration contract surfaces, with exact speech restricted to nurses and supervisors. Live mode also requires a separate opt-in to use synthetic staff sign-in.
+
+### Staff audio preparation
+The API now provides `POST /api/staff/escalations/{id}/room-grant` for nurses and supervisors on an acknowledged, open live call. The grant expires in one minute and permits joining the selected room, subscribing and publishing microphone audio. Issuance preserves the acknowledged state. The staff join UI, two-way audio signal and fallback timeout remain pending coordination with the voice owner.
