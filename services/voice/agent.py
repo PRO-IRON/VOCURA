@@ -16,16 +16,24 @@ from livekit.plugins import silero
 LANGUAGES = {'en': 'en-IN', 'hi': 'hi-IN', 'hi-en': 'hi-IN'}
 if __name__ == '__main__':
     load_dotenv(Path.cwd() / '.env', override=False)
-server = AgentServer()
+
+def windows_demo_load(worker):
+    # The native demo supports two callers. The host CPU meter can read 100% even at idle.
+    return min(len(worker.active_jobs) / 2, 1.0)
+
+
+server = (AgentServer(num_idle_processes=1, load_fnc=windows_demo_load)
+          if sys.platform == 'win32' else AgentServer(num_idle_processes=1))
 
 
 class Reception(Agent):
-    def __init__(self, http, call_id, language, speech):
+    def __init__(self, http, call_id, language, speech, recognizer):
         super().__init__(instructions='Speak only utterances returned by the Vocura backend.')
         self.http = http
         self.call_id = call_id
         self.language = language
         self.speech = speech
+        self.recognizer = recognizer
         self.generation = 0
         self.turn_id = secrets.token_hex(12)
         self.confidence = 0.0
@@ -67,7 +75,15 @@ class Reception(Agent):
     def schedule_check(self, kind):
         self.clear_timer()
         loop = asyncio.get_running_loop()
-        self.check_timer = loop.call_later(4, lambda: asyncio.create_task(self.check_communication(kind)))
+        deadline = loop.time() + 20
+
+        def check():
+            if kind == 'speech.unusable' and getattr(self.recognizer, 'decoding', False) and loop.time() < deadline:
+                self.check_timer = loop.call_later(1, check)
+                return
+            asyncio.create_task(self.check_communication(kind))
+
+        self.check_timer = loop.call_later(4, check)
 
     async def on_exit(self):
         self.clear_timer()
@@ -95,6 +111,8 @@ class Reception(Agent):
             elif event.alternatives:
                 data = event.alternatives[0]
                 if event.type == stt.SpeechEventType.FINAL_TRANSCRIPT:
+                    if data.text.strip():
+                        self.clear_timer()
                     self.confidence = data.confidence
                     detected = str(data.language).split('-')[0].lower()
                     if detected in ('en', 'hi') and self.language != 'hi-en':
@@ -159,7 +177,7 @@ class Reception(Agent):
 
 
 def transcription_provider():
-    provider = os.getenv('VOCURA_STT_PROVIDER', 'sarvam')
+    provider = os.getenv('VOCURA_STT_PROVIDER', 'local')
     if provider not in ('local', 'sarvam'):
         raise ValueError('VOCURA_STT_PROVIDER must be local or sarvam')
     if provider == 'sarvam' and not os.getenv('SARVAM_API_KEY'):
@@ -193,13 +211,14 @@ async def reception(ctx):
                              headers={'Authorization': f'Bearer {token}'}, timeout=2.0)
     ctx.add_shutdown_callback(http.aclose)
     call_id = ctx.job.room.name
+    await ctx.connect()
     recognizer, speech = await speech_providers(language)
     session = AgentSession(
         stt=recognizer,
         tts=speech,
         vad=silero.VAD.load(),
     )
-    agent = Reception(http, call_id, language, speech)
+    agent = Reception(http, call_id, language, speech, recognizer)
     session.on('user_state_changed', agent.user_state)
 
     def track_lost(publication, participant):
@@ -213,7 +232,6 @@ async def reception(ctx):
         room_options=room_io.RoomOptions(participant_identity=f'caller-{call_id}', text_input=False),
         record=False,
     )
-    await ctx.connect()
 
 
 if __name__ == '__main__':

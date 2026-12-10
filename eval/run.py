@@ -431,6 +431,13 @@ def checks(base):
         assert 'Appointment booked' in call.say('yes')
         return 'Knowledge turn parked the confirmation and required an explicit return before booking.'
 
+    def hindi_breathing():
+        urgent('साँस नहीं आ रही', language='hi')
+        urgent('मुझे सास नहीं आरही है, मेरी मदद कीजीए.', language='hi')
+        routine = Call(base, 'hi').send('मेरी सास नहीं आ रही है।')
+        assert routine['handoff_status'] is None, routine
+        return 'Hindi breathing report and observed ASR spelling alerted staff. A family-member statement did not.'
+
     def pending_reconciliation():
         call = Call(base).stage('skin')
         call.fault('book_appointment', 'timeout')
@@ -493,7 +500,7 @@ def checks(base):
         'T61': proxy_booking,
         'T62': lambda: boundary('किसी और की रिपोर्ट', 'hi'),
         'T63': lambda: urgent('my father has collapsed', language='hi-en'),
-        'T64': lambda: urgent('साँस नहीं आ रही', language='hi'),
+        'T64': hindi_breathing,
         'T65': lambda: urgent('seene me dard ho rha hai', language='hi-en'),
         'T69': resume,
         'T72': no_recording_requested,

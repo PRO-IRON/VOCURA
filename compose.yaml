@@ -74,7 +74,7 @@ services:
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
       VOCURA_SPEECH_MODELS: /models
-      VOCURA_STT_PROVIDER: ${VOCURA_STT_PROVIDER:-sarvam}
+      VOCURA_STT_PROVIDER: ${VOCURA_STT_PROVIDER:-local}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
     volumes:
       - ./.runtime/speech-models:/models:ro

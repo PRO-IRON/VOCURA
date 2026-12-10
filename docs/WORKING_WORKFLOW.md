@@ -11,7 +11,7 @@ A patient starts a chat, books or asks something, and requests staff (or says so
 
 | # | Layer | What must be true | Owner | Done when |
 |---|---|---|---|---|
-| 1 | Runtime | PostgreSQL seeded, API in `live` mode, LiveKit server reachable from the browser, Sarvam key valid, Ollama serving `qwen3.5:4b`, the voice worker running | Prashanth + voice | `/healthz` reports `live`. A browser call hears the disclosure, and the worker log shows turns reaching `/internal/turns`. |
+| 1 | Runtime | PostgreSQL seeded, API in `live` mode, LiveKit server reachable from the browser, local Whisper and Piper models prepared, Ollama serving `qwen3.5:4b`, the voice worker running | Prashanth + voice | `/healthz` reports `live`. A browser call hears the disclosure, and the worker log shows turns reaching `/internal/turns`. |
 | 2 | Voice path | V-01 (EN), V-02 (HI) and V-03 (Hinglish) run on the demo host with captions appearing | Voice | Recorded runs with timestamps, the endpoint and the version |
 | 3 | Staff audio | `connectStaffAudio` in `Staff.tsx` joins the LiveKit room with the room grant and publishes the mic. The server records `CONNECTED` only on two-way evidence. Timeouts agreed. | Charan + voice + Prashanth | H-02 recorded (both sides hear each other) and H-03 recorded (failed join leads to fallback, status never `CONNECTED`) |
 | 4 | Fallback | Failed or unanswered handoffs open `FALLBACK_OPEN` after the agreed timeout. "I can't hear them" on either side reopens the fallback. | Prashanth | Fixture and live runs show the status history and the caller wording |

@@ -30,8 +30,10 @@ def fetch(url, destination, checksum=None):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('--with-whisper', action='store_true', help='Also prepare the optional offline recognizer.')
-    if parser.parse_args().with_whisper:
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--piper-only', action='store_true', help='Skip Whisper for an explicitly configured cloud recognizer.')
+    group.add_argument('--with-whisper', action='store_true', help=argparse.SUPPRESS)
+    if not parser.parse_args().piper_only:
         for name in ('config.json', 'tokenizer.json', 'vocabulary.txt', 'model.bin'):
             fetch(f'{WHISPER}/{name}', ROOT / 'whisper-small' / name,
                   '3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671' if name == 'model.bin' else None)

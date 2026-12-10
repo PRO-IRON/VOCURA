@@ -15,6 +15,8 @@ docker compose up --build
 
 Open `http://127.0.0.1:5173/`. For the staff console, sign in with a configured staff token. For a new booking, say `new patient registration`, `name Demo Caller`, then provide a synthetic number in the `000000NNNN` range and a date of birth in `YYYY-MM-DD` format. The existing demo record is `0000000001` / `1990-01-01`. The same synthetic database supports both journeys.
 
+For live calls, the worker transcribes locally with multilingual Whisper Small and speaks with Piper. Prepare the models once with `python services/voice/prepare_models.py`; the default speech path requires no paid service or API key.
+
 See the [demo runbook](docs/DEMO_RUNBOOK.md) for native Windows startup, evaluation commands, and live-mode dependencies.
 
 ## Build references

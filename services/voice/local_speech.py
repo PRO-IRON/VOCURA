@@ -1,13 +1,13 @@
 """Local speech providers for the synthetic demo. All inference runs on the worker."""
 import asyncio
-import io
 import os
 from pathlib import Path
 
+import numpy as np
 from livekit import rtc
 from livekit.agents import stt, tts, utils
 from livekit.agents.types import DEFAULT_API_CONNECT_OPTIONS
-from piper import PiperVoice
+from piper_tts import PiperVoice
 
 
 def model_directory():
@@ -20,9 +20,15 @@ class LocalRecognizer(stt.STT):
         from faster_whisper import WhisperModel
         self.decoder = WhisperModel(str(model_directory() / 'whisper-small'), device='cpu', compute_type='int8',
                                     cpu_threads=4, local_files_only=True)
+        self.decoding = False
 
-    def decode(self, wav):
-        segments, info = self.decoder.transcribe(io.BytesIO(wav), beam_size=3, word_timestamps=True,
+    def decode(self, frame):
+        if frame.sample_rate != 16000:
+            resampler = rtc.AudioResampler(frame.sample_rate, 16000, num_channels=frame.num_channels)
+            frame = rtc.combine_audio_frames(resampler.push(frame) + resampler.flush())
+        samples = np.frombuffer(frame.data, dtype=np.int16).reshape(-1, frame.num_channels)
+        audio = samples.mean(axis=1, dtype=np.float32) / 32768.0
+        segments, info = self.decoder.transcribe(audio, beam_size=3, word_timestamps=True,
                                                  condition_on_previous_text=False, task='transcribe')
         parts = [segment for segment in segments if segment.no_speech_prob < 0.6]
         words = [word.probability for part in parts for word in (part.words or [])]
@@ -30,8 +36,11 @@ class LocalRecognizer(stt.STT):
                               confidence=min(words) if words else 0.0)
 
     async def _recognize_impl(self, buffer, *, language=None, conn_options=DEFAULT_API_CONNECT_OPTIONS):
-        wav = rtc.combine_audio_frames(buffer).to_wav_bytes()
-        data = await asyncio.to_thread(self.decode, wav)
+        self.decoding = True
+        try:
+            data = await asyncio.to_thread(self.decode, rtc.combine_audio_frames(buffer))
+        finally:
+            self.decoding = False
         return stt.SpeechEvent(type=stt.SpeechEventType.FINAL_TRANSCRIPT, alternatives=[data])
 
 

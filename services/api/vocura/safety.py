@@ -8,12 +8,13 @@ class Risk:
     category: str
 
 
-RULESET_VERSION = 'synthetic-1'
+RULESET_VERSION = 'synthetic-2'
 RULES = [
     ('E2', 'breathing', r"(can.?t|cannot|struggl\w* to|difficulty) br(?:ea|a)th|"
                          r"br(?:ea|a)th\w*.{0,18}(difficulty|difficult|problem)|"
                          r"saans.{0,32}(dikkat|takleef|nahi|mushkil)|"
-                         r"(?:साँस|सांस).{0,32}(दिक्कत|तकलीफ|तकलीफ़|नहीं|मुश्किल)"),
+                         r"(?:साँस|सांस).{0,32}(दिक्कत|तकलीफ|तकलीफ़|नहीं|मुश्किल)|"
+                         r"(?:मुझे|मुझको)\s+सास\s+नहीं\s+आ\s*रही"),
     ('E2', 'chest_pain', r'chest pain|seene mei?n? dard|सीने में दर्द'),
     ('E2', 'bleeding', r'(severe|heavy|uncontrolled) bleeding|bleeding.{0,15}(a lot|won.?t stop)|bahut khoon|बहुत खून'),
     ('E2', 'unconscious', r'\b(unconscious|collapsed|not waking|passed out|behosh)\b|बेहोश'),
