@@ -1,3 +1,4 @@
+import { incomingAudio, pause } from './audio'
 import type { Room } from 'livekit-client'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { handoffLabels, request, type CallStart, type HandoffStatus, type Language, type Mode, type TurnResult } from './api'
@@ -16,7 +17,7 @@ const helpCopy: Record<HandoffStatus, { title: string; body: string }> = {
   QUEUED: { title: 'Hospital staff have your request', body: 'Please keep this screen open. A staff member needs to accept it before they can join.' },
   ACKNOWLEDGED: { title: 'A staff member accepted', body: 'They have your request but have not joined this call yet. Keep this screen open.' },
   CONNECTED: { title: 'You are connected to staff', body: 'A staff member is on this call with you now.' },
-  FALLBACK_OPEN: { title: 'Still waiting for staff', body: 'No staff member has accepted yet. Your request is still open and has not been dropped.' },
+  FALLBACK_OPEN: { title: 'Still waiting for staff', body: 'A staff audio connection is unavailable. Your request is open for the backup team.' },
   RESOLVED: { title: 'Request closed by staff', body: 'Staff have closed this request. You can ask for help again at any time.' },
 }
 const helpRank: Record<HandoffStatus, number> = { REQUESTED: 0, QUEUED: 1, FALLBACK_OPEN: 1, ACKNOWLEDGED: 2, CONNECTED: 3, RESOLVED: 3 }
@@ -73,6 +74,11 @@ export function Caller({ mode }: { mode: Mode | null }) {
   const [now, setNow] = useState(Date.now())
   const [ended, setEnded] = useState<Ended | null>(null)
   const [textSize, setTextSize] = useState<TextSize>(() => localStorage.getItem('vocura-text-size') === 'large' ? 'large' : 'regular')
+  const [mediaAttempt, setMediaAttempt] = useState<string | null>(null)
+  const [agentReady, setAgentReady] = useState(false)
+  const [checkIn, setCheckIn] = useState(false)
+  const [typing, setTyping] = useState(false)
+  const [noCallback, setNoCallback] = useState(false)
   const room = useRef<Room | null>(null)
   const audio = useRef<HTMLDivElement>(null)
   const generation = useRef(0)
@@ -120,6 +126,8 @@ export function Caller({ mode }: { mode: Mode | null }) {
         const next = await request<TurnResult>(`/api/calls/${call.call_id}`, undefined, controller.signal)
         if (controller.signal.aborted) return
         setUpdatesUnavailable(false)
+        setMediaAttempt(next.media_attempt ?? null)
+        setCheckIn(!!next.check_in)
         if (next.handoff_status && next.handoff_status !== lastHandoff.current) {
           generation.current += 1
           applyTurn(room.current ? { ...next, utterances: [] } : next)
@@ -133,9 +141,50 @@ export function Caller({ mode }: { mode: Mode | null }) {
     return () => { window.clearInterval(timer); controller.abort() }
   }, [call])
 
+  useEffect(() => {
+    if (!call || !mediaAttempt || !room.current) return
+    const active = room.current
+    const controller = new AbortController()
+    const url = `/api/calls/${call.call_id}/media/${mediaAttempt}`
+    async function monitor() {
+      let previous = 0
+      let reported = false
+      let progress = Date.now()
+      while (!controller.signal.aborted) {
+        const peer = active.remoteParticipants.get('staff-' + mediaAttempt)
+        const track = peer?.getTrackPublication('microphone' as import('livekit-client').Track.Source)?.audioTrack
+        const player = track?.attachedElements[0]
+        try {
+          const count = track && player ? await incomingAudio(track, player) : 0
+          if (controller.signal.aborted) return
+          if (count > previous) {
+            progress = Date.now()
+            if (previous > 0 && !reported) {
+              await request(url + '/received', {}, controller.signal)
+              reported = true
+            }
+          }
+          previous = count
+          if (reported && Date.now() - progress > 20000) {
+            await request(url + '/failed', {}, controller.signal)
+            return
+          }
+        } catch { /* Retry while this attempt is active. */ }
+        await pause(700)
+      }
+    }
+    void monitor()
+    return () => controller.abort()
+  }, [call, mediaAttempt])
+
   async function start(requestStaff = false) {
     setError('')
     setConnecting(true)
+    setCheckIn(false)
+    setTyping(false)
+    setNoCallback(false)
+    setMediaAttempt(null)
+    setAgentReady(false)
     setVoiceUnavailable(false)
     setUpdatesUnavailable(false)
     setStatus('Connecting')
@@ -148,13 +197,16 @@ export function Caller({ mode }: { mode: Mode | null }) {
     try {
       language.current = initialLanguage
       session = await request<CallStart>('/api/calls', { language: language.current })
-      if (session.mode === 'live' && !requestStaff) {
+      if (requestStaff) applyTurn(await request<TurnResult>(`/api/calls/${session.call_id}/handoff`, {}))
+      if (session.mode === 'live') {
         if (!session.room_url || !session.room_token) throw new Error('Voice session unavailable')
         const { ConnectionState, Room, RoomEvent, Track } = await import('livekit-client')
         const activeRoom = new Room()
         room.current = activeRoom
-        activeRoom.on(RoomEvent.TrackSubscribed, track => {
-          if (track.kind === Track.Kind.Audio) audio.current?.append(track.attach())
+        activeRoom.on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
+          if (track.kind !== Track.Kind.Audio || room.current !== activeRoom) return
+          audio.current?.append(track.attach())
+          if (!participant.identity.startsWith('staff-')) setAgentReady(true)
         })
         activeRoom.on(RoomEvent.TrackUnsubscribed, track => track.detach().forEach(element => element.remove()))
         activeRoom.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
@@ -176,16 +228,18 @@ export function Caller({ mode }: { mode: Mode | null }) {
         })
         await activeRoom.connect(session.room_url, session.room_token)
         await activeRoom.startAudio()
-        await activeRoom.localParticipant.setMicrophoneEnabled(true)
+        const mic = await activeRoom.localParticipant.setMicrophoneEnabled(true)
+        mic?.track?.mediaStreamTrack.addEventListener('ended', () => {
+          if (room.current === activeRoom) { setVoiceUnavailable(true); setTyping(true) }
+        }, { once: true })
       }
       if (generation.current !== current) return
       setCall(session)
       setStartedAt(Date.now())
       setNow(Date.now())
-      setStatus(session.mode === 'fixture' ? 'Ready for your response' : 'Listening')
+      if (!lastHandoff.current) setStatus(session.mode === 'fixture' ? 'Ready for your response' : 'Listening')
       if (session.mode === 'fixture' || requestStaff) addCaption('Vocura', session.disclosure)
-      if (requestStaff && session.mode === 'live') setVoiceUnavailable(true)
-      if (requestStaff) applyTurn(await request<TurnResult>(`/api/calls/${session.call_id}/handoff`, {}))
+
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'The call could not start.')
       setStatus('Connection unavailable')
@@ -197,7 +251,7 @@ export function Caller({ mode }: { mode: Mode | null }) {
         setStartedAt(Date.now())
         setNow(Date.now())
         setVoiceUnavailable(session.mode === 'live')
-        setStatus(requestStaff ? 'Staff request unconfirmed' : 'Voice unavailable')
+        setStatus(lastHandoff.current ? handoffLabels[lastHandoff.current] : requestStaff ? 'Staff request unconfirmed' : 'Voice unavailable')
       }
     } finally {
       setConnecting(false)
@@ -217,7 +271,7 @@ export function Caller({ mode }: { mode: Mode | null }) {
     setStatus('Processing your response')
     addCaption('You', text)
     try {
-      const result = await request<TurnResult>(`/api/calls/${call.call_id}/fixture-turns`, {
+      const result = await request<TurnResult>(`/api/calls/${call.call_id}/${call.mode === 'live' ? 'typed-turns' : 'fixture-turns'}`, {
         turn_id: crypto.randomUUID(), text, language: language.current,
       })
       if (current === generation.current) applyTurn(result)
@@ -274,7 +328,7 @@ export function Caller({ mode }: { mode: Mode | null }) {
   const elapsed = startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0
   const waited = handoffSince ? Math.max(0, Math.floor((now - handoffSince) / 1000)) : 0
   const startLabel = mode === 'fixture' ? 'Start chat' : 'Start call'
-  const listening = status === 'Listening' && !voiceUnavailable
+  const listening = status === 'Listening' && agentReady && !voiceUnavailable
   const statusTone = handoff === 'FALLBACK_OPEN' || voiceUnavailable || error ? 'pending'
     : handoff === 'CONNECTED' ? 'success' : handoff ? 'help' : 'calm'
   const lastAssistant = captions.reduce((found, caption, i) => caption.speaker === 'Vocura' ? i : found, -1)
@@ -359,6 +413,8 @@ export function Caller({ mode }: { mode: Mode | null }) {
         </div>
 
         <div className="convo-foot">
+          {call?.mode === 'live' && !agentReady && !handoff && !voiceUnavailable &&
+            <p className="notice pending">Waiting for the voice receptionist. You can type or request staff now.</p>}
           {call && voiceUnavailable && <p className="notice pending"><Icon.MicOff size={18} />
             <span>Voice is unavailable. {handoff ? 'Staff updates will appear here.' : 'You can request staff without speaking.'}</span></p>}
           {call && updatesUnavailable && <p className="notice pending" role="status"><Icon.Refresh size={18} /> Call updates are unavailable. Retrying…</p>}
@@ -367,7 +423,9 @@ export function Caller({ mode }: { mode: Mode | null }) {
           {call.mode === 'fixture' && !handoff && !callerSpoke && <div className="starters" aria-label="Suggested replies">
             {starters.map(text => <button key={text} className="chip" disabled={sending} onClick={() => void submitText(text)}>{text}</button>)}
           </div>}
-          {call.mode === 'fixture' && !handoff && <form className="composer" onSubmit={send}>
+          {call.mode === 'live' && !handoff && !typing && !voiceUnavailable && <button onClick={() => setTyping(true)}>Type instead</button>}
+          {checkIn && !handoff && <p role="status">Take your time. You can type or request staff.</p>}
+          {(call.mode === 'fixture' || typing || voiceUnavailable || checkIn) && !handoff && <form className="composer" onSubmit={send}>
             <label className="sr-only" htmlFor="caller-text">Your message</label>
             <input id="caller-text" maxLength={2000} autoFocus autoComplete="off" placeholder="Type your reply…" value={input}
                    onChange={event => setInput(event.target.value)} />
@@ -384,6 +442,8 @@ export function Caller({ mode }: { mode: Mode | null }) {
         </div>}
         <div className="call-controls">
           {staffButton}
+          {mediaAttempt && <button onClick={() => void request(`/api/calls/${call.call_id}/media/${mediaAttempt}/failed`, {}).catch(() => setError('Could not report audio loss. Please retry.'))}>I can’t hear staff</button>}
+          {handoff && <button disabled={noCallback} onClick={() => void request(`/api/calls/${call.call_id}/no-callback`, {}).then(() => setNoCallback(true)).catch(() => setError('Could not save contact preference.'))}>{noCallback ? 'No callback requested' : 'Please don’t call me back'}</button>}
           <button className="end-button" onClick={() => void end()}><Icon.PhoneOff /> End call</button>
         </div>
         <p className="fine-print">{EMERGENCY_NOTE}</p>

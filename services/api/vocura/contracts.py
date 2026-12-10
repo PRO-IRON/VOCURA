@@ -56,7 +56,7 @@ class TurnInput(Input):
     language: Language
     confidence: float = Field(ge=0, le=1)
     final: bool
-    source: Literal['voice', 'fixture']
+    source: Literal['voice', 'fixture', 'typed']
 
 
 class Utterance(BaseModel):
@@ -65,6 +65,8 @@ class Utterance(BaseModel):
 
 
 class TurnResult(BaseModel):
+    media_attempt: str | None = None
+    check_in: bool = False
     utterances: list[Utterance]
     state: State
     interruption: bool = False

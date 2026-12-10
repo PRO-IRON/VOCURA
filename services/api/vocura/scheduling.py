@@ -105,6 +105,8 @@ def reconcile(db, call, key, request):
 
 def notify(db, call, appointment_id, key):
     def send(failure):
+        if db.execute("SELECT 1 FROM escalations WHERE call_id = %s AND status <> 'RESOLVED'", (call['id'],)).fetchone():
+            return result('FAILED', code='HANDOFF_OPEN')
         stored = db.execute('SELECT status FROM notifications WHERE id = %s', (key,)).fetchone()
         status = stored['status'] if stored else ('failed' if failure else 'sent')
         if not stored:

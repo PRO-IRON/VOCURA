@@ -11,7 +11,8 @@ from starlette.concurrency import run_in_threadpool
 
 from . import handoff
 from .contracts import StaffLogin, State
-from .db import connect, digest, event
+from typing import Literal
+from .db import connect, digest, event, identifier
 from .workflow import CallMissing, get_call, save_call
 
 
@@ -22,7 +23,7 @@ ESCALATION_ROLES = ('nurse', 'supervisor')
 VISIBLE_EVENTS = {
     'call.started', 'call.ended', 'state.changed', 'turn.final', 'intent.classified', 'tool.called',
     'tool.completed', 'safety.triggered', 'escalation.created', 'escalation.delivered',
-    'escalation.acknowledged', 'escalation.failed', 'escalation.resolved', 'appointment.mutated',
+    'escalation.acknowledged', 'escalation.failed', 'escalation.resolved', 'escalation.connected', 'speech.unusable', 'mic.lost', 'escalation.audio_received', 'appointment.reconciled', 'appointment.mutated',
     'notification.sent', 'knowledge.answered', 'knowledge.abstained', 'knowledge.conflict',
 }
 
@@ -109,11 +110,11 @@ def details(call_id: str, request: Request, response: Response):
         call = get_call(db, call_id)
         escalation = handoff.current(db, call_id)
         card = call_row(row)
-        fields = {key: call['context'][key] for key in ('department', 'date') if key in call['context']}
+        fields = {key: call['context'][key] for key in ('department', 'date', 'contact_preference') if key in call['context']}
         if escalation:
             card['handoff']['summary'] = f"Staff requested during {(escalation['paused_intent'] or 'call intake').lower()}."
             if role in ESCALATION_ROLES:
-                card['handoff'].update(reason=escalation['reason'], exact_phrase=escalation['exact_phrase'])
+                card['handoff'].update(owned_here=escalation['owner_session'] == digest(request.cookies[COOKIE]), owner_role=escalation['owner_role'], reason=escalation['reason'], exact_phrase=escalation['exact_phrase'])
                 event(db, call_id, 'audit.sensitive_view', role=role, field='handoff.exact_phrase')
         rows = db.execute('SELECT seq, type, ts, call_id, data FROM events WHERE call_id = %s ORDER BY seq',
                           (call_id,)).fetchall()
@@ -187,15 +188,44 @@ def staff_room_grant(escalation_id: str, request: Request, response: Response):
         key, secret = os.getenv('LIVEKIT_API_KEY'), os.getenv('LIVEKIT_API_SECRET')
         if not (url and key and secret):
             raise HTTPException(503, 'Staff audio is unavailable')
+        if escalation['owner_session'] != digest(request.cookies[COOKIE]) or escalation['attempt']:
+            raise HTTPException(409, 'Staff session does not hold an available handoff')
+        attempt = identifier('media')
+        db.execute("UPDATE escalations SET attempt = %s, caller_received = false, staff_received = false, "
+                   "deadline = now() + interval '30 seconds' WHERE id = %s", (attempt, escalation_id))
         from livekit import api
-        grant = (api.AccessToken(key, secret).with_identity(f'staff-{escalation_id}')
+        grant = (api.AccessToken(key, secret).with_identity(f'staff-{attempt}')
                  .with_ttl(timedelta(minutes=1))
                  .with_grants(api.VideoGrants(room_join=True, room=call['id'], can_publish=True,
                                               can_publish_sources=['microphone'], can_subscribe=True,
                                               can_publish_data=False)).to_jwt())
         event(db, call['id'], 'escalation.room_grant_issued', escalation_id=escalation_id)
     response.headers['Cache-Control'] = 'no-store'
-    return {'call_id': call['id'], 'room_url': url, 'room_token': grant}
+    return {'attempt': attempt, 'call_id': call['id'], 'room_url': url, 'room_token': grant}
+
+
+@router.get('/calls/{call_id}/media/{attempt}')
+def media_status(call_id: str, attempt: str, request: Request):
+    with connect() as db:
+        if authenticated_role(db, request) not in ESCALATION_ROLES:
+            raise HTTPException(403, 'Staff session required')
+        esc = handoff.current(db, call_id)
+        if not esc or esc['attempt'] != attempt or esc['owner_session'] != digest(request.cookies[COOKIE]):
+            raise HTTPException(409, 'Audio attempt has ended')
+        return {'status': esc['status']}
+
+
+@router.post('/calls/{call_id}/media/{attempt}/{signal}')
+def staff_media(call_id: str, attempt: str, signal: Literal['received', 'failed'], request: Request):
+    with connect() as db:
+        role = authenticated_role(db, request)
+        call = get_call(db, call_id, lock=True)
+        esc = handoff.current(db, call_id)
+        if role not in ESCALATION_ROLES or not esc or esc['owner_session'] != digest(request.cookies[COOKIE]):
+            raise HTTPException(403, 'Handoff owner required')
+        updated = handoff.media_report(db, call, attempt, 'staff', signal == 'failed')
+        save_call(db, call)
+        return {'status': updated['status']}
 
 
 @router.post('/escalations/{escalation_id}/{action}')
@@ -214,11 +244,17 @@ def escalation_action(escalation_id: str, action: str, request: Request):
             raise HTTPException(403, 'Escalation action requires nurse or supervisor')
         call = get_call(db, call_id, lock=True)
         escalation = handoff.current(db, call_id)
+        if os.getenv('VOCURA_MODE') == 'live' and escalation['owner_session'] not in (None, digest(request.cookies[COOKIE])):
+            raise HTTPException(409, 'Another staff session holds this call')
         if action == 'ack' and escalation['status'] in ('QUEUED', 'FALLBACK_OPEN'):
+            if os.getenv('VOCURA_MODE') == 'live':
+                db.execute("UPDATE escalations SET owner_session = %s, owner_role = %s, deadline = now() + interval '60 seconds' WHERE id = %s",
+                           (digest(request.cookies[COOKIE]), role, escalation_id))
             status, kind = 'ACKNOWLEDGED', 'escalation.acknowledged'
             if not call['ended_at']:
                 handoff.transition(db, call, State.HANDOFF_ACKNOWLEDGED)
         elif action == 'resolve' and escalation['status'] in ('ACKNOWLEDGED', 'FALLBACK_OPEN', 'CONNECTED'):
+            db.execute('UPDATE escalations SET deadline = NULL, attempt = NULL WHERE id = %s', (escalation_id,))
             status, kind = 'RESOLVED', 'escalation.resolved'
         else:
             return {'id': escalation_id, 'status': escalation['status']}

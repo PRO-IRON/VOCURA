@@ -1,7 +1,7 @@
 export type Language = 'en' | 'hi' | 'hi-en'
 export type Mode = 'fixture' | 'live'
 export type HandoffStatus = 'REQUESTED' | 'QUEUED' | 'ACKNOWLEDGED' | 'CONNECTED' | 'FALLBACK_OPEN' | 'RESOLVED'
-export type Handoff = { id: string; level: 'E1' | 'E2'; status: HandoffStatus; summary?: string; reason?: string; exact_phrase?: string }
+export type Handoff = { owner_role?: string; owned_here?: boolean; id: string; level: 'E1' | 'E2'; status: HandoffStatus; summary?: string; reason?: string; exact_phrase?: string }
 export type Call = {
   call_id: string
   caller_label: string
@@ -20,7 +20,7 @@ export type Role = 'front_desk' | 'nurse' | 'supervisor'
 export type Snapshot = { cursor: number; calls: Call[]; counts: { active: number; open_escalations: number; completed: number }; role: Role }
 export type CallStart = { call_id: string; room_url: string | null; room_token: string | null; mode: Mode; disclosure: string }
 export type Utterance = { text: string; lang: Language }
-export type TurnResult = { utterances: Utterance[]; state: string; interruption: boolean; handoff_status: HandoffStatus | null }
+export type TurnResult = { check_in?: boolean; media_attempt?: string; utterances: Utterance[]; state: string; interruption: boolean; handoff_status: HandoffStatus | null }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message) }

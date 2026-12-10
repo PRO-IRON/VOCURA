@@ -3,14 +3,19 @@
 import asyncio
 import os
 import secrets
+import sys
 from contextlib import suppress
+from pathlib import Path
 
 import httpx
+from dotenv import load_dotenv
 from livekit.agents import Agent, AgentServer, AgentSession, StopResponse, cli, room_io, stt
-from livekit.plugins import sarvam, silero
+from livekit.plugins import silero
 
 
 LANGUAGES = {'en': 'en-IN', 'hi': 'hi-IN', 'hi-en': 'hi-IN'}
+if __name__ == '__main__':
+    load_dotenv(Path.cwd() / '.env', override=False)
 server = AgentServer()
 
 
@@ -28,6 +33,8 @@ class Reception(Agent):
         self.urgent_partial = False
         self.speech_started = False
         self.poller = None
+        self.check_timer = None
+        self.last_completed = -1.0
 
     async def on_enter(self):
         line = 'I’m Vocura, your AI receptionist. How can I help?' if self.language == 'en' else (
@@ -35,7 +42,35 @@ class Reception(Agent):
         self.session.say(line, allow_interruptions=True, add_to_chat_ctx=False)
         self.poller = asyncio.create_task(self.watch_status())
 
+    async def check_communication(self, kind):
+        try:
+            response = await self.http.post(f'/internal/calls/{self.call_id}/communication/{kind}')
+            response.raise_for_status()
+            result = response.json()
+            if result['utterances'] and not result['handoff_status']:
+                self.speak(result)
+        except httpx.HTTPError:
+            pass
+
+    def clear_timer(self):
+        if self.check_timer:
+            self.check_timer.cancel()
+            self.check_timer = None
+
+    def user_state(self, event):
+        if event.new_state == 'speaking':
+            self.clear_timer()
+            self.last_completed = -1.0
+        elif event.old_state == 'speaking' and self.last_completed < 0 and not self.handoff:
+            self.schedule_check('speech.unusable')
+
+    def schedule_check(self, kind):
+        self.clear_timer()
+        loop = asyncio.get_running_loop()
+        self.check_timer = loop.call_later(4, lambda: asyncio.create_task(self.check_communication(kind)))
+
     async def on_exit(self):
+        self.clear_timer()
         if self.poller:
             self.poller.cancel()
             with suppress(asyncio.CancelledError):
@@ -64,7 +99,7 @@ class Reception(Agent):
                     detected = str(data.language).split('-')[0].lower()
                     if detected in ('en', 'hi') and self.language != 'hi-en':
                         self.language = detected
-                elif event.type == stt.SpeechEventType.INTERIM_TRANSCRIPT and not self.urgent_partial:
+                elif event.type == stt.SpeechEventType.INTERIM_TRANSCRIPT and not self.urgent_partial and self.handoff != 'CONNECTED':
                     try:
                         partial = await self.submit(data.text, False, data.confidence)
                         if partial['interruption']:
@@ -78,6 +113,9 @@ class Reception(Agent):
         if outcome['interruption']:
             self.session.interrupt(force=True)
         self.handoff = outcome['handoff_status']
+        if self.handoff == 'CONNECTED':
+            self.clear_timer()
+            return
         if not outcome['utterances']:
             return
         utterance = outcome['utterances'][0]
@@ -86,10 +124,14 @@ class Reception(Agent):
                          allow_interruptions=True, add_to_chat_ctx=False)
 
     async def on_user_turn_completed(self, turn_ctx, new_message):
+        if self.handoff == "CONNECTED":
+            raise StopResponse
         text = new_message.text_content
         if not text and not self.speech_started:
             raise StopResponse
         self.speech_started = False
+        self.last_completed = asyncio.get_running_loop().time()
+        self.clear_timer()
         generation = self.generation
         try:
             outcome = await self.submit(text or '', True, self.confidence)
@@ -116,6 +158,29 @@ class Reception(Agent):
                 self.speak(status)
 
 
+def transcription_provider():
+    provider = os.getenv('VOCURA_STT_PROVIDER', 'sarvam')
+    if provider not in ('local', 'sarvam'):
+        raise ValueError('VOCURA_STT_PROVIDER must be local or sarvam')
+    if provider == 'sarvam' and not os.getenv('SARVAM_API_KEY'):
+        raise ValueError('Set SARVAM_API_KEY in the worker environment to use live Sarvam transcription.')
+    return provider
+
+
+async def speech_providers(language):
+    provider = transcription_provider()
+    if provider == 'local':
+        from local_speech import LocalRecognizer
+        recognizer = await asyncio.to_thread(LocalRecognizer)
+    else:
+        from livekit.plugins import sarvam
+        recognizer = sarvam.STTRealtime(language='auto', model='saaras:v4',
+                                        mode='codemix' if language == 'hi-en' else 'transcribe')
+    from local_speech import LocalSpeech
+    speech = await asyncio.to_thread(LocalSpeech, LANGUAGES[language])
+    return recognizer, speech
+
+
 @server.rtc_session(agent_name='vocura')
 async def reception(ctx):
     language = ctx.job.metadata or 'en'
@@ -128,16 +193,23 @@ async def reception(ctx):
                              headers={'Authorization': f'Bearer {token}'}, timeout=2.0)
     ctx.add_shutdown_callback(http.aclose)
     call_id = ctx.job.room.name
-    speech = sarvam.TTS(model='bulbul:v3', speaker='shubh', target_language_code=LANGUAGES[language])
+    recognizer, speech = await speech_providers(language)
     session = AgentSession(
-        stt=sarvam.STTRealtime(language='auto', model='saaras:v4',
-                               mode='codemix' if language == 'hi-en' else 'transcribe'),
+        stt=recognizer,
         tts=speech,
         vad=silero.VAD.load(),
     )
+    agent = Reception(http, call_id, language, speech)
+    session.on('user_state_changed', agent.user_state)
+
+    def track_lost(publication, participant):
+        if participant.identity == f'caller-{call_id}':
+            agent.schedule_check('mic.lost')
+
+    ctx.room.on('track_unpublished', track_lost)
     await session.start(
         room=ctx.room,
-        agent=Reception(http, call_id, language, speech),
+        agent=agent,
         room_options=room_io.RoomOptions(participant_identity=f'caller-{call_id}', text_input=False),
         record=False,
     )
@@ -145,4 +217,9 @@ async def reception(ctx):
 
 
 if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1] in ('start', 'dev'):
+        try:
+            transcription_provider()
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
     cli.run_app(server)

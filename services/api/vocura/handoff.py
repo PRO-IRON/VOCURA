@@ -1,5 +1,7 @@
 import os
 
+from fastapi import HTTPException
+
 from .contracts import State
 from .db import event, identifier
 from .tools import execute, result
@@ -43,11 +45,31 @@ def request(db, call, risk, text):
               level=risk.level, status='QUEUED')
     else:
         open_fallback(db, call, escalation_id, 'queue_unavailable')
+    if os.getenv('VOCURA_MODE') == 'live' and outcome.status == 'SUCCEEDED':
+        db.execute("UPDATE escalations SET deadline = now() + interval '60 seconds' WHERE id = %s", (escalation_id,))
+    return current(db, call['id'])
+
+
+def media_report(db, call, attempt, side, failed):
+    escalation = current(db, call['id'])
+    if not escalation or escalation['attempt'] != attempt or escalation['status'] not in ('ACKNOWLEDGED', 'CONNECTED'):
+        raise HTTPException(409, 'Audio attempt has expired')
+    if failed:
+        open_fallback(db, call, escalation['id'], side + '_audio_unavailable')
+    elif not call['ended_at'] and escalation['status'] == 'ACKNOWLEDGED':
+        field = 'caller_received' if side == 'caller' else 'staff_received'
+        if not escalation[field]:
+            db.execute(f'UPDATE escalations SET {field} = true WHERE id = %s', (escalation['id'],))
+            event(db, call['id'], 'escalation.audio_received', side=side, escalation_id=escalation['id'])
+        connected = db.execute("UPDATE escalations SET status = 'CONNECTED', deadline = NULL, updated_at = now() "
+                               "WHERE id = %s AND caller_received AND staff_received RETURNING id", (escalation['id'],)).fetchone()
+        if connected:
+            event(db, call['id'], 'escalation.connected', escalation_id=escalation['id'], status='CONNECTED')
     return current(db, call['id'])
 
 
 def open_fallback(db, call, escalation_id, reason):
-    db.execute("UPDATE escalations SET status = 'FALLBACK_OPEN', updated_at = now() WHERE id = %s",
+    db.execute("UPDATE escalations SET status = 'FALLBACK_OPEN', deadline = NULL, attempt = NULL, owner_session = NULL, owner_role = NULL, updated_at = now() WHERE id = %s",
                (escalation_id,))
     event(db, call['id'], 'escalation.failed', escalation_id=escalation_id, reason=reason,
           status='FALLBACK_OPEN', supervisor_alert=True)
@@ -65,6 +87,8 @@ def message(call, escalation):
     if status == 'ACKNOWLEDGED':
         return ('A staff member has accepted the request.' if call['language'] == 'en' else
                 'स्टाफ ने आपका अनुरोध स्वीकार कर लिया है।')
+    if status == 'CONNECTED':
+        return 'Staff audio is connected.' if call['language'] == 'en' else 'स्टाफ से ऑडियो जुड़ गया है।'
     if status == 'QUEUED':
         if escalation['category'] == 'clinical_question':
             return ('I can’t assess symptoms, interpret reports, or give medical advice. Staff have been alerted.'

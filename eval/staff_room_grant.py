@@ -47,7 +47,7 @@ def main():
                                issuer=env['LIVEKIT_API_KEY'])
             assert response.headers['cache-control'] == 'no-store'
             assert response.json()['call_id'] == token['video']['room'] == call
-            assert token['sub'] == f'staff-{escalation}' and token['video']['canPublishSources'] == ['microphone']
+            assert token['sub'] == f"staff-{response.json()['attempt']}" and token['video']['canPublishSources'] == ['microphone']
             assert token['video']['canPublishData'] is False and token['exp'] - int(time.time()) <= 60
             assert patient.get(path).json()['handoff_status'] == 'ACKNOWLEDGED'
             patient.post(path + '/end').raise_for_status()

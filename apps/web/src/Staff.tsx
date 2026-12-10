@@ -1,3 +1,4 @@
+import { incomingAudio, pause } from './audio'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError, handoffLabels, label, languageLabels, request, stateLabels,
   type Call, type CallDetail, type HandoffStatus, type Role, type Snapshot, type StaffEvent } from './api'
@@ -37,15 +38,7 @@ function eventTone(type: string) {
 type Phase = 'idle' | 'requesting' | 'joining' | 'verifying' | 'connected' | 'failed'
 type Takeover = { phase: Phase; callId: string; message?: string }
 type TakeoverTarget = { callId: string; escalationId: string; callerLabel: string }
-type RoomGrant = { call_id: string; room_url: string; room_token: string }
-
-/* Transport hook for the voice owner. Resolve once the staff participant has joined the room,
-   call onVerifying while two-way audio is being checked, and resolve only when both directions
-   are confirmed. Throw to show the failed state. Until it is wired, joining fails honestly. */
-async function connectStaffAudio(grant: RoomGrant, onVerifying: () => void): Promise<void> {
-  void grant; void onVerifying
-  throw new Error('Staff audio is not connected in this build yet.')
-}
+type RoomGrant = { attempt: string; call_id: string; room_url: string; room_token: string }
 
 function priority(call: Call) {
   const h = call.handoff
@@ -88,6 +81,7 @@ function context(detail: CallDetail) {
   const open = new Map<string, StaffEvent>()
   let uncertain: string | undefined
   for (const e of t) {
+    if (e.type === 'appointment.reconciled') uncertain = undefined
     if (typeof e.data.tool !== 'string') continue
     if (e.type === 'tool.called') open.set(e.data.tool, e)
     if (e.type === 'tool.completed') {
@@ -100,14 +94,14 @@ function context(detail: CallDetail) {
   return {
     pausedAt, pendingTool, unclearTurns,
     steps: { requested: at('escalation.created'), alerted: at('escalation.delivered'), accepted: at('escalation.acknowledged'),
-             failed: at('escalation.failed'), resolved: at('escalation.resolved') },
+             connected: at('escalation.connected'), failed: at('escalation.failed'), resolved: at('escalation.resolved') },
   }
 }
 
 function HandoffProgress({ status, steps }: { status: HandoffStatus; steps: ReturnType<typeof context>['steps'] }) {
   const rank = { REQUESTED: 0, QUEUED: 1, FALLBACK_OPEN: 1, ACKNOWLEDGED: 2, CONNECTED: 3, RESOLVED: 4 }[status]
   const items: [string, string | undefined][] = [
-    ['Requested', steps.requested], ['Alerted', steps.alerted ?? steps.failed], ['Accepted', steps.accepted], ['Connected', undefined],
+    ['Requested', steps.requested], ['Alerted', steps.alerted ?? steps.failed], ['Accepted', steps.accepted], ['Connected', steps.connected],
   ]
   return <ol className="handoff-progress" aria-label="Handoff progress">
     {items.map(([name, ts], i) => {
@@ -136,14 +130,14 @@ function TakeoverPanel({ target, takeover, onJoin, onCancel, onNoAudio }: {
     <button className="primary" onClick={onJoin}><Icon.Headset size={18} /> Join {who}’s call</button>
   </div>
   if (phase === 'connected') return <div className="takeover connected" role="status">
-    <div><h3><Icon.Check size={18} /> Connected to {who}</h3><p>You can hear each other. Speak to the caller now.</p></div>
+    <div><h3><Icon.Check size={18} /> Connected to {who}</h3><p>Audio is flowing in both directions. Check that the caller can hear you.</p></div>
     <button className="danger-quiet" onClick={onNoAudio}><Icon.Ear size={18} /> I can’t hear them</button>
   </div>
   if (phase === 'failed') return <div className="takeover failed" role="alert">
     <div>
       <h3><Icon.Alert size={18} /> Couldn’t connect to {who}</h3>
       <p>{takeover?.message ?? 'The audio connection did not complete.'}</p>
-      <p>The request stays accepted. The caller still sees “Staff accepted”, not “Connected”. If joining keeps failing, use the hospital’s backup route.</p>
+      <p>Check the handoff timeline for the latest status and backup route.</p>
     </div>
     <button onClick={onJoin}><Icon.Refresh size={18} /> Try joining again</button>
   </div>
@@ -178,11 +172,11 @@ export function Staff() {
   const [held, setHeld] = useState<string[] | null>(null)
   const [takeovers, setTakeovers] = useState<Record<string, Takeover>>({})
   const [confirmResolve, setConfirmResolve] = useState<string | null>(null)
+  const activeAudio = useRef<AbortController | null>(null)
+  const failAudio = useRef<(() => void) | null>(null)
+  useEffect(() => () => { failAudio.current?.(); activeAudio.current?.abort() }, [])
   const releaseTimer = useRef<number | undefined>(undefined)
   const joinAttempt = useRef<Record<string, number>>({})
-  const reviewMode = import.meta.env.DEV && new URLSearchParams(window.location.search).has('review')
-  const [reviewPhase, setReviewPhase] = useState<Phase | null>(null)
-
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
@@ -318,6 +312,10 @@ export function Staff() {
   }
 
   async function joinCall(target: TakeoverTarget) {
+    if (activeAudio.current) { setError('Finish the current audio session first.'); return }
+    const controller = new AbortController()
+    activeAudio.current = controller
+    let mediaUrl = ''
     const attempt = (joinAttempt.current[target.escalationId] ?? 0) + 1
     joinAttempt.current[target.escalationId] = attempt
     const stillCurrent = () => joinAttempt.current[target.escalationId] === attempt
@@ -333,14 +331,67 @@ export function Staff() {
       if (grant.call_id !== target.callId) throw new Error('The audio access does not match this call, so you were not joined.')
       if (!stillCurrent()) return
       update('joining')
-      await connectStaffAudio(grant, () => update('verifying'))
-      update('connected')
+      if (!grant.attempt) throw new Error('Audio access is incomplete. Please retry.')
+      mediaUrl = `/api/staff/calls/${target.callId}/media/${grant.attempt}`
+      const { Room, RoomEvent, Track } = await import('livekit-client')
+      const room = new Room()
+      const players = new Set<HTMLMediaElement>()
+      const stop = () => { void room.disconnect(); players.forEach(player => player.remove()) }
+      controller.signal.addEventListener('abort', stop, { once: true })
+      failAudio.current = () => { controller.abort() }
+      try {
+        if (controller.signal.aborted) throw new Error('Join cancelled')
+        await room.connect(grant.room_url, grant.room_token, { autoSubscribe: false })
+        const caller = `caller-${target.callId}`
+        const subscribe = () => room.remoteParticipants.get(caller)?.audioTrackPublications.forEach(pub => pub.setSubscribed(true))
+        room.on(RoomEvent.TrackPublished, subscribe)
+        room.on(RoomEvent.ParticipantConnected, subscribe)
+        subscribe()
+        await room.startAudio()
+        await room.localParticipant.setMicrophoneEnabled(true)
+        update('verifying')
+        let lastPackets = 0
+        let lastProgress = Date.now()
+        let player: HTMLMediaElement | undefined
+        let reported = false
+        while (!controller.signal.aborted) {
+          const pub = room.remoteParticipants.get(caller)?.getTrackPublication(Track.Source.Microphone)
+          const track = pub?.audioTrack
+          if (room.state === 'disconnected') throw new Error('The audio room disconnected.')
+          if (track) {
+            if (!player) { player = track.attach(); players.add(player); await player.play() }
+            const count = await incomingAudio(track, player)
+            if (count > lastPackets) {
+              lastProgress = Date.now()
+              if (lastPackets > 0 && !reported) {
+                await request(mediaUrl + '/received', {})
+                reported = true
+              }
+            }
+            lastPackets = count
+          }
+          const current = await request<{ status: HandoffStatus }>(mediaUrl)
+          if (current.status === 'CONNECTED') update('connected')
+          if (Date.now() - lastProgress > 20000) throw new Error('Caller audio has not arrived.')
+          await pause(800)
+        }
+        throw new Error('Audio session stopped.')
+      } finally {
+        controller.signal.removeEventListener('abort', stop)
+        stop()
+      }
     } catch (problem) {
+      if (mediaUrl) await request(mediaUrl + '/failed', {}).catch(() => undefined)
       update('failed', problem instanceof Error ? problem.message : 'The audio connection did not complete.')
+    }
+    finally {
+      if (activeAudio.current === controller) activeAudio.current = null
+      failAudio.current = null
     }
   }
 
   function cancelJoin(escalationId: string) {
+    activeAudio.current?.abort()
     joinAttempt.current[escalationId] = (joinAttempt.current[escalationId] ?? 0) + 1
     setTakeover(escalationId, null)
   }
@@ -376,7 +427,7 @@ export function Staff() {
   const ctx = view ? context(view) : null
 
   function select(callId: string) {
-    if (callId !== selected) { setDetail(null); setConfirmResolve(null) }
+    if (callId !== selected) { activeAudio.current?.abort(); setDetail(null); setConfirmResolve(null) }
     setSelected(callId)
   }
 
@@ -509,24 +560,20 @@ export function Staff() {
                         <Icon.Check size={18} /> Acknowledge {view.caller_label}</button>
                     </div>
                   : <>
-                    {!view.ended_at && (view.handoff.status === 'ACKNOWLEDGED' || reviewMode) && <TakeoverPanel
+                    {!view.ended_at && ((view.handoff.status === 'ACKNOWLEDGED' || view.handoff.status === 'CONNECTED') && (!view.handoff.owner_role || view.handoff.owned_here)) && <TakeoverPanel
                       target={{ callId: view.call_id, escalationId: view.handoff.id, callerLabel: view.caller_label }}
-                      takeover={reviewPhase ? { phase: reviewPhase, callId: view.call_id, message: reviewPhase === 'failed' ? 'No audio from the caller after 10 seconds.' : undefined } : takeovers[view.handoff.id]}
+                      takeover={takeovers[view.handoff.id]}
                       onJoin={() => void joinCall({ callId: view.call_id, escalationId: view.handoff!.id, callerLabel: view.caller_label })}
                       onCancel={() => cancelJoin(view.handoff!.id)}
-                      onNoAudio={() => setTakeover(view.handoff!.id, { phase: 'failed', callId: view.call_id, message: 'You reported that you cannot hear the caller.' })} />}
-                    {view.handoff.status === 'CONNECTED' && <p>Connected to staff.</p>}
+                      onNoAudio={() => failAudio.current?.()} />}
+                    {view.handoff.owner_role && <p>Accepted by {view.handoff.owned_here ? 'you' : 'another ' + label(view.handoff.owner_role)}.</p>}
                     {confirmResolve === view.handoff.id ? <div className="confirm-row">
                       <p>Mark {view.caller_label}’s request as resolved? It will leave the open queue.</p>
                       <button className="primary" disabled={actionPending} onClick={() => void escalationAction(view.handoff!.id, 'resolve')}>Yes, resolve</button>
                       <button className="ghost" onClick={() => setConfirmResolve(null)}>Keep open</button>
                     </div> : <button className="ghost resolve" onClick={() => setConfirmResolve(view.handoff!.id)}>Mark resolved</button>}
                   </>}
-                {reviewMode && <div className="review-states" role="group" aria-label="Preview takeover state">
-                  <span>Preview</span>
-                  {([null, 'idle', 'requesting', 'joining', 'verifying', 'connected', 'failed'] as (Phase | null)[]).map(p =>
-                    <button key={p ?? 'live'} aria-pressed={reviewPhase === p} onClick={() => setReviewPhase(p)}>{p ?? 'live'}</button>)}
-                </div>}
+
               </div>
             </article>}
 

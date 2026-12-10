@@ -1,6 +1,8 @@
+import asyncio
+import logging
 import os
 import secrets
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
@@ -23,11 +25,37 @@ FAULT_TOOLS = {'search_patient', 'verify_patient', 'register_patient', 'list_dep
                'queue_status', 'bill_status', 'report_status', 'create_escalation', 'create_followup'}
 
 
+def expire_handoffs():
+    with connect() as db:
+        due = db.execute("SELECT c.id FROM calls c JOIN escalations e ON e.call_id = c.id "
+                         "WHERE e.deadline <= now() ORDER BY e.deadline LIMIT 32 FOR UPDATE OF c SKIP LOCKED").fetchall()
+        for row in due:
+            call = get_call(db, row['id'])
+            handoff.open_fallback(db, call, handoff.current(db, call['id'])['id'], 'handoff_timeout')
+            save_call(db, call)
+
+
+async def watch_deadlines():
+    while True:
+        try:
+            await asyncio.to_thread(expire_handoffs)
+        except psycopg.Error:
+            logging.getLogger(__name__).exception('Handoff deadline check failed')
+        await asyncio.sleep(1)
+
+
 @asynccontextmanager
 async def lifespan(app):
     with api_connections():
         migrate()
-        yield
+        watcher = asyncio.create_task(watch_deadlines()) if mode() == 'live' else None
+        try:
+            yield
+        finally:
+            if watcher:
+                watcher.cancel()
+                with suppress(asyncio.CancelledError):
+                    await watcher
 
 
 app = FastAPI(title='Vocura', lifespan=lifespan)
@@ -158,9 +186,12 @@ def end_call(call_id: str, request: Request):
         call = get_call(db, call_id, lock=True)
         authorize_caller(call, request)
         if not call['ended_at']:
+            esc = handoff.current(db, call_id)
+            if esc and esc['status'] in ('QUEUED', 'ACKNOWLEDGED', 'CONNECTED') and mode() == 'live':
+                handoff.open_fallback(db, call, esc['id'], 'caller_disconnected')
             handoff.transition(db, call, State.CLOSED)
             call['ended_at'] = datetime.now(timezone.utc)
-            call['context'] = {key: call['context'][key] for key in ('department', 'date') if key in call['context']}
+            call['context'] = {key: call['context'][key] for key in ('department', 'date', 'contact_preference') if key in call['context']}
             save_call(db, call)
             event(db, call_id, 'call.ended')
         return reply(call, escalation=handoff.current(db, call_id), interrupted=True)
@@ -179,6 +210,54 @@ def fixture_turn(call_id: str, body: FixtureText, request: Request):
     with connect() as db:
         authorize_caller(get_call(db, call_id), request)
     return handle_turn(TurnInput(call_id=call_id, source='fixture', final=True, confidence=1, **body.model_dump()))
+
+
+@app.post('/api/calls/{call_id}/typed-turns', response_model=TurnResult)
+def typed_turn(call_id: str, body: FixtureText, request: Request):
+    if mode() != 'live':
+        raise HTTPException(409, 'Live mode required')
+    with connect() as db:
+        authorize_caller(get_call(db, call_id), request)
+    return handle_turn(TurnInput(call_id=call_id, source='typed', final=True, confidence=1, **body.model_dump()))
+
+
+@app.post('/api/calls/{call_id}/media/{attempt}/{signal}')
+def caller_media(call_id: str, attempt: str, signal: Literal['received', 'failed'], request: Request):
+    with connect() as db:
+        call = get_call(db, call_id, lock=True)
+        authorize_caller(call, request)
+        esc = handoff.media_report(db, call, attempt, 'caller', signal == 'failed')
+        save_call(db, call)
+        return {'status': esc['status']}
+
+
+@app.post('/api/calls/{call_id}/no-callback')
+def no_callback(call_id: str, request: Request):
+    with connect() as db:
+        call = get_call(db, call_id, lock=True)
+        authorize_caller(call, request)
+        if call['ended_at']:
+            raise HTTPException(409, 'Call ended')
+        if not call['context'].get('contact_preference'):
+            call['context']['contact_preference'] = 'Do not call back'
+            event(db, call_id, 'contact.preference_saved')
+            save_call(db, call)
+        return {'saved': True}
+
+
+@app.post('/internal/calls/{call_id}/communication/{kind}')
+def communication(call_id: str, kind: Literal['mic.lost', 'speech.unusable'], authorization: str | None = Header(None)):
+    authorize_service(authorization)
+    with connect() as db:
+        call = get_call(db, call_id, lock=True)
+        esc = handoff.current(db, call_id)
+        if not esc and not call['ended_at'] and not call['context'].get('check_in'):
+            call['context']['check_in'] = True
+            event(db, call_id, kind)
+            save_call(db, call)
+            return reply(call, 'Take your time. You can type or request staff.' if call['language'] == 'en'
+                         else 'समय लें। आप लिख सकते हैं या स्टाफ से मदद माँग सकते हैं।', interrupted=True)
+        return reply(call, escalation=esc)
 
 
 @app.post('/internal/turns', response_model=TurnResult)

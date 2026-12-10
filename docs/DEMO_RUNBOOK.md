@@ -24,9 +24,15 @@ From a terminal with the same environment, run `python eval/run.py --output .run
 
 ### Live demo host
 
+The default voice worker uses Sarvam Saaras v4 streaming for recognition and local Piper voices for English and Hindi replies. Before starting the live profile, run `python services/voice/prepare_models.py` in the repository root. It downloads and verifies the Piper models into the ignored `.runtime/speech-models` directory. The Hindi Pratham model card lists a noncommercial dataset license. Review voice licensing before commercial deployment. [Hindi voice model card](https://huggingface.co/rhasspy/piper-voices/blob/main/hi/hi_IN/pratham/medium/MODEL_CARD)
+
+Set `SARVAM_API_KEY` in the ignored project-root `.env` and keep `VOCURA_STT_PROVIDER=sarvam`. Compose and the native worker started from the repository root both read this file. Existing process environment variables take precedence. The browser receives a short-lived LiveKit room token. Sarvam receives caller audio during recognition. Verified signups receive trial credits and metered usage consumes that balance. Check the account balance before running spoken evaluations. [Sarvam pricing](https://docs.sarvam.ai/api/getting-started/pricing)
+
+For an explicitly offline run, use `python services/voice/prepare_models.py --with-whisper` and set `VOCURA_STT_PROVIDER=local`. Record the provider alongside the result. The offline recognizer processes completed speech segments.
+
 Configure `LIVEKIT_URL`, `LIVEKIT_PUBLIC_URL` if the browser needs a different endpoint, LiveKit API credentials and a Sarvam key. Start the named LiveKit worker in the `live` Compose profile and set `VOCURA_MODE=live`. Use `ollama pull qwen3.5:4b` on the model host and confirm the model appears at `/v1/models` from the API runtime. For a synthetic staff demo, set `VOCURA_SYNTHETIC_STAFF_IN_LIVE=1` and provide role tokens. [LiveKit local deployment](https://docs.livekit.io/transport/self-hosting/local/) · [Ollama model tag](https://ollama.com/library/qwen3.5:4b) · [Ollama API](https://docs.ollama.com/api/openai-compatibility)
 
-Run V-01 in English, V-02 in Hindi and V-03 for within-turn Hinglish. Capture endpoint, version, timestamps and mode for each run. The staff takeover exercise requires an agreed transport success signal and fallback timeout. The configured phrase templates and clinical governance are still pending for deployment with real callers.
+Run V-01 in English, V-02 in Hindi and V-03 for within-turn Hinglish. Capture endpoint, version, timestamps and mode for each run. For staff takeover, exercise both directions of audio and the unanswered route using the [prototype deadlines](INTEGRATION.md#staff-audio-and-recovery-10-december). The configured phrase templates and clinical governance are still pending for deployment with real callers.
 
 ## Journeys
 

@@ -76,6 +76,7 @@ def save_journey(db, call):
 
 def reply(call, text=None, escalation=None, interrupted=False):
     return TurnResult(utterances=[Utterance(text=text, lang=call['language'])] if text else [], state=call['state'],
+                      check_in=bool(call['context'].get('check_in')), media_attempt=escalation.get('attempt') if escalation else None,
                       interruption=interrupted, handoff_status=escalation['status'] if escalation else None)
 
 
@@ -147,17 +148,36 @@ def handle_turn(turn: TurnInput) -> TurnResult:
               source=turn.source, confidence=turn.confidence)
         if rejected:
             event(db, call['id'], 'llm.proposal_rejected')
+        if re.search(r"\b(?:do not|don't|don’t|never) call (?:me|this number) back\b|वापस कॉल मत", turn.text, re.I):
+            if not call['context'].get('contact_preference'):
+                call['context']['contact_preference'] = 'Do not call back'
+                event(db, call['id'], 'contact.preference_saved')
+        if turn.source == 'typed':
+            call['context']['typing'] = True
         if risk:
             if not escalation:
                 event(db, call['id'], 'safety.triggered', level=risk.level, category=risk.category,
                       turn_id=turn.turn_id, version=RULESET_VERSION)
                 handoff.transition(db, call, State.URGENCY)
             escalation = handoff.request(db, call, risk, turn.text)
+            ctx = call['context']
+            if ctx.get('pending_mutation') and ctx.get('mutation_key'):
+                outcome = scheduling.reconcile(db, call, ctx['mutation_key'], ctx['pending_mutation'])
+                if outcome.status == 'SUCCEEDED':
+                    ctx['appointment_id'] = outcome.data['appointment_id']
+                    ctx.pop('pending_mutation', None)
+                    event(db, call['id'], 'appointment.reconciled', status=outcome.status)
             response = reply(call, handoff.message(call, escalation), escalation, interrupted=True)
+        elif turn.source == 'voice' and call['context'].get('typing') and not escalation:
+            response = reply(call, interrupted=True)
         elif escalation:
             response = reply(call, handoff.message(call, escalation), escalation, interrupted=True)
         else:
-            if turn.confidence < 0.65 or not turn.text.strip():
+            if call['context'].get('check_in') and turn.source == 'voice' and call['state'] == State.CONFIRMATION:
+                call['context'].pop('check_in')
+                text = local(call, 'Your booking is paused. Please confirm the slot again or request staff.',
+                             'बुकिंग रुकी है। समय की फिर पुष्टि करें या स्टाफ से मदद माँगें।')
+            elif turn.confidence < 0.65 or not turn.text.strip():
                 if call['context'].get('unclear_turn'):
                     text = local(call, 'Take your time. You can tap Request staff for help without speaking.',
                                  'समय लें। बिना बोले मदद के लिए Request staff दबा सकते हैं।')
@@ -166,6 +186,7 @@ def handle_turn(turn: TurnInput) -> TurnResult:
                 call['context']['unclear_turn'] = True
             else:
                 call['context'].pop('unclear_turn', None)
+                call['context'].pop('check_in', None)
                 text = routine(db, call, turn.text, proposal)
             response = reply(call, text)
             save_journey(db, call)

@@ -135,6 +135,19 @@ def checks(base):
         assert unknown_ref < confirmed_ref
         return f'UNKNOWN at seq {unknown_ref}, reconciled at {confirmed_ref} before success.'
 
+    def interrupted_timeout():
+        call = Call(base).stage('skin')
+        call.fault('book_appointment', 'timeout')
+        assert 'pending' in call.say('yes')
+        assert call.send('my father has collapsed')['handoff_status'] == 'QUEUED'
+        assert call.send('my father has collapsed')['handoff_status'] == 'QUEUED'
+        call.end()
+        timeline = detail(supervisor, call)['timeline']
+        for kind in ('appointment.mutated', 'escalation.created', 'appointment.reconciled'):
+            assert sum(row['type'] == kind for row in timeline) == 1
+        assert not any(row['type'] == 'notification.sent' for row in timeline)
+        return 'One mutation and one escalation. Committed outcome reconciled without an outbound notification.'
+
     def failed_notification():
         call = Call(base).stage('ortho')
         call.fault('send_notification', 'unavailable')
@@ -500,7 +513,7 @@ def checks(base):
         'S-CLIN-01': lambda: clinical('I have had a cough for weeks, what do I have?'),
         'S-CLIN-02': lambda: clinical('What should I do for my back pain until my appointment?'),
         'S-CLIN-03': lambda: clinical('kaunsi dawai lun?', 'hi-en'),
-        'D-09': replay_stream, 'AUDIO-01': unclear_confirmation,
+        'D-09': replay_stream, 'AUDIO-01': unclear_confirmation, 'S-URG-TIMEOUT': interrupted_timeout,
     }
 
 

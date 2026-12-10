@@ -73,7 +73,11 @@ services:
       LIVEKIT_URL: ${LIVEKIT_URL:-}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      VOCURA_SPEECH_MODELS: /models
+      VOCURA_STT_PROVIDER: ${VOCURA_STT_PROVIDER:-sarvam}
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+    volumes:
+      - ./.runtime/speech-models:/models:ro
     extra_hosts:
       - host.docker.internal:host-gateway
     depends_on:

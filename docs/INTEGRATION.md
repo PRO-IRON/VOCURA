@@ -47,7 +47,7 @@ The handoff statuses are `REQUESTED` → `QUEUED` → `ACKNOWLEDGED` → `CONNEC
 
 **Staff payload.** The detail response for an escalated call carries a concise call summary, the collected fields the viewer's role permits, the urgency level and the escalation reason, plus the exact phrase for nurse and supervisor roles. Field-level role rules follow the [PRD draft](review-drafts/PRD.md#identity-proxy-and-role-rules). The payload shape is in the [TRD](review-drafts/TRD.md#handoff-payload).
 
-**Takeover (proposed 8 Dec, voice owner to confirm).** After acknowledgement, a staff participant joins the caller's browser voice room with a staff-scoped, short-lived room grant issued by the API. The routine assistant stays silent while staff are present. `CONNECTED` is recorded only from transport-backed evidence that staff audio reaches the caller and caller audio reaches staff. The exact transport signal, the connection timeout and the fallback timeout are **open decisions for the voice owner**; until they are recorded here, no code may report `CONNECTED`. If the staff participant fails to join or no audio path is confirmed in time, the status stays `ACKNOWLEDGED` and the fallback opens. The grant endpoint and event names are not yet part of this contract.
+After acknowledgement, the staff member joins the caller’s LiveKit room using a short-lived grant. See [staff audio and recovery](#staff-audio-and-recovery-10-december) for the transport evidence and synthetic fallback deadlines.
 
 Tool outcomes retain `SUCCEEDED | FAILED | PENDING | UNKNOWN`. Bind each mutation’s idempotency key to its normalized request. In-flight or unknown results reconcile with that key and the stored request before a retry. Emit confirmed success, audit and the application’s resulting state from committed data. Booking contention returns `SLOT_TAKEN` to the losing write and preserves an existing booking when a reschedule loses.
 
@@ -63,9 +63,15 @@ The API adds `mode` and `disclosure` to call creation. In fixture mode, `room_ur
 
 The caller can poll `GET /api/calls/{call_id}` under its call cookie. The worker uses `GET /internal/calls/{call_id}/status` with the service token. Both expose a `TurnResult` view of committed handoff status. The staff fixture opens a server session with `POST /api/staff/session`. Role is determined by the matching configured token and returned on snapshot. Staff call rows include `appointment_updated` from the persisted mutation audit. Staff can resolve an eligible escalation with `POST /api/staff/escalations/{id}/resolve`.
 
-Fixture fault injection uses `PUT /internal/fixture/faults` with `{call_id, tool, fault}` and the service token. Posting to `/internal/fixture/escalations/{call_id}/connection-failed` simulates a failed audio connection after staff acknowledgement. This path requires fixture mode. The transport success signal and production connection timeout remain open decisions.
+Fixture fault injection uses `PUT /internal/fixture/faults` with `{call_id, tool, fault}` and the service token. Posting to `/internal/fixture/escalations/{call_id}/connection-failed` simulates a failed audio connection after staff acknowledgement. This path requires fixture mode.
 
 The verification toggle enables the proposed phone and birth-date rule for synthetic self-service testing. It defaults to disabled. Proxy changes are denied pending OD-05. The tested staff capabilities are configured synthetic roles on the integration contract surfaces, with exact speech restricted to nurses and supervisors. Live mode also requires a separate opt-in to use synthetic staff sign-in.
 
 ### Staff audio preparation
-The API now provides `POST /api/staff/escalations/{id}/room-grant` for nurses and supervisors on an acknowledged, open live call. The grant expires in one minute and permits joining the selected room, subscribing and publishing microphone audio. Issuance preserves the acknowledged state. The staff join UI, two-way audio signal and fallback timeout remain pending coordination with the voice owner.
+The API now provides `POST /api/staff/escalations/{id}/room-grant` for nurses and supervisors on an acknowledged, open live call. The grant expires in one minute and permits joining the selected room, subscribing and publishing microphone audio. Issuance preserves the acknowledged state.
+
+## Staff audio and recovery, 10 December
+
+A live acknowledgement claims the escalation for the authenticated staff session. The room grant is bound to a fresh attempt. Both browsers measure increasing inbound audio RTP counts on the intended remote track with active playback and report receipt under that attempt. The server checks each session, serializes reports, and emits one connected event when both arrive. Packet flow does not establish that a human heard the words. Either side can report missing audio.
+
+The prototype opens a visible supervisor fallback after 60 seconds without acceptance, 60 seconds after acceptance without a grant, or 30 seconds without two-way evidence after a grant. The client also monitors audio loss. These are demo defaults pending hospital approval. A dropped connection, a callback preference and reconciled bookings remain visible to staff. The backup route is the synthetic supervisor queue.
